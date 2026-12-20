@@ -49,7 +49,10 @@ public class FrcEncoder extends Encoder implements TrcEncoder
     }   //FrcEncoder
 
     /**
-     * This method creates an encoder with the specified parameters and initializes it.
+     * This method creates an encoder with the specified parameters and initializes it. A CAN encoder is reset to
+     * factory default first, so that an encoder taken from another robot starts in a known state. This erases any
+     * setting made outside the code (e.g. a CANcoder magnet offset set with Phoenix Tuner X): zero offsets must be
+     * set by code (e.g. from code parameters, as the swerve steer zero calibration does).
      *
      * @param encoderName specifies the instance name of the encoder.
      * @param encoderType specifies the encoder type.
@@ -67,7 +70,7 @@ public class FrcEncoder extends Encoder implements TrcEncoder
         {
             case CANCoder:
                 FrcCANCoder canCoder = new FrcCANCoder(encoderName, encoderId, canBusName);
-                // canCoder.resetFactoryDefault();
+                canCoder.resetFactoryDefault();
                 canCoder.setInverted(inverted);
                 canCoder.setAbsoluteRange(true);
                 // CANCoder is already normalized to the range of 0 to 1.0 for a revolution
@@ -78,7 +81,7 @@ public class FrcEncoder extends Encoder implements TrcEncoder
 
             case Canandmag:
                 FrcCanandmag canandmag = new FrcCanandmag(encoderName, encoderId, canBusName);
-                // canandmag.resetFactoryDefaults(false);
+                canandmag.resetFactoryDefaults(false);
                 canandmag.setInverted(inverted);
                 // Canandmag is already normalized to the range of 0 to 1.0 for a revolution (revolution per count).
                 canandmag.setScaleAndOffset(1.0, 0.0, 0.0);

@@ -428,7 +428,11 @@ public class FrcMotorActuator
     }   //getMotor
 
     /**
-     * This method creates a motor with the specified parameters and initializes it.
+     * This method creates a motor with the specified parameters and initializes it. A CAN motor controller is reset
+     * to factory default first, so that a motor taken from another robot starts in a known state. This erases any
+     * setting made outside the code (e.g. with Phoenix Tuner X or the REV Hardware Client): every setting the robot
+     * needs must be set by code (e.g. absolute encoder zero offsets in code parameters, as the swerve steer zero
+     * calibration does).
      *
      * @param motorInfo specifies the motor info.
      * @param sensors specifies external sensors, can be null if none.
@@ -442,10 +446,12 @@ public class FrcMotorActuator
         {
             case CanTalonFx:
                 motor = new FrcCANTalonFX(motorInfo.name, motorInfo.motorId, motorInfo.canBusName, sensors);
+                motor.resetFactoryDefault();
                 break;
             
             case CanTalonSrx:
                 motor = new FrcCANTalonSRX(motorInfo.name, motorInfo.motorId, sensors);
+                motor.resetFactoryDefault();
                 break;
 
             case CanSparkMax:
@@ -453,6 +459,7 @@ public class FrcMotorActuator
                     motorInfo.name, motorInfo.motorId,
                     motorInfo.sparkMaxParams != null && motorInfo.sparkMaxParams.brushless,
                     sensors);
+                motor.resetFactoryDefault();
                 break;
 
             case PwmTalonFx:
