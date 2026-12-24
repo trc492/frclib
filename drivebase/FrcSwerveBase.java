@@ -22,6 +22,8 @@
 
 package frclib.drivebase;
 
+import com.ctre.phoenix6.signals.FeedbackSensorSourceValue;
+
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.FileReader;
@@ -31,7 +33,9 @@ import java.util.Scanner;
 
 import frclib.driverio.FrcDashboard;
 import frclib.motor.FrcCANSparkMax.SparkMaxMotorParams;
+import frclib.motor.FrcCANTalonFX;
 import frclib.motor.FrcMotorActuator;
+import frclib.sensor.FrcCANCoder;
 import frclib.sensor.FrcEncoder;
 import trclib.drivebase.TrcDriveBase.MotorIndex;
 import trclib.drivebase.TrcDriveBase.OdometryType;
@@ -39,7 +43,10 @@ import trclib.drivebase.TrcSwerveDrive;
 import trclib.drivebase.TrcSwerveModule;
 import trclib.motor.TrcMotor;
 import trclib.robotcore.TrcDbgTrace;
+import trclib.robotcore.TrcRobot;
+import trclib.robotcore.TrcTaskMgr;
 import trclib.sensor.TrcEncoder;
+import trclib.timer.TrcTimer;
 
 /**
  * This class creates the FrcSwerve drive base subsystem that consists of wheel motors and related objects for
@@ -79,6 +86,9 @@ public class FrcSwerveBase extends FrcRobotBase
         public boolean[] steerMotorInverted = null;
         public double steerGearRatio = 1.0;
         public double steerMotorPosScale = 1.0;
+        // Robot max velocities for the WPILib swerve kinematics (FrcSwerveDrive).
+        public double maxDriveVelocity = 0.0;
+        public double maxTurnVelocity = 0.0;
         // Swerve Parameters.
         public TrcSwerveDrive.SwerveParams swerveParams = null;
         // Swerve Module parameters.
@@ -93,9 +103,11 @@ public class FrcSwerveBase extends FrcRobotBase
          * @param ids specifies an array encoder IDs (CAN ID for CAN encoders and ChannelNum for Analog encoders).
          * @param inverted specifies an array indicating the steer encoders are inverted.
          * @param encoderScale specifies the encoder scale.
-         * @param zeroOffsets specifies the zero offset of each encoder.
+         * @param zeroOffsets specifies the zero offset of each encoder in raw encoder units, used when the zero
+         *        offset file doesn't exist.
          * @param steerEncoderMode specifies the steer encoder mode.
-         * @param zeroOffsetFilePath specifies the zero offseet file path to read/write zero offset data.
+         * @param zeroOffsetFilePath specifies the zero offset file path to read/write zero offset data (written by
+         *        the steer zero calibration, read at startup if it exists), null if none.
          * @return this object for chaining.
          */
         public SwerveInfo setSteerEncoderInfo(
@@ -165,6 +177,21 @@ public class FrcSwerveBase extends FrcRobotBase
         }   //setSwerveParams
 
         /**
+         * This method sets the robot max velocities, used by the WPILib swerve kinematics to scale drive powers to
+         * wheel speeds and to desaturate the wheel speeds.
+         *
+         * @param maxDriveVelocity specifies the robot max drive velocity in inches per second.
+         * @param maxTurnVelocity specifies the robot max turn velocity in degrees per second.
+         * @return this object for chaining.
+         */
+        public SwerveInfo setMaxVelocities(double maxDriveVelocity, double maxTurnVelocity)
+        {
+            this.maxDriveVelocity = maxDriveVelocity;
+            this.maxTurnVelocity = maxTurnVelocity;
+            return this;
+        }   //setMaxVelocities
+
+        /**
          * This method sets the swerve module names.
          *
          * @param moduleNames specifies swerve module names.
@@ -187,8 +214,20 @@ public class FrcSwerveBase extends FrcRobotBase
     public final TrcSwerveModule[] swerveModules;
     private final FrcDashboard dashboard;
 
-    private final double[] calSteerZeros = new double[4];
+    // Steer zeros in effect, in raw encoder units: from the zero offset file if it exists, else from SwerveInfo.
+    private final double[] steerZeros;
+    // True if the steer zeros are applied in the steer encoders themselves (CANcoder magnet offset in the CTRE
+    // modes): their raw readings then already have the zeros taken out.
+    private final boolean steerZerosInEncoders;
+    // Steer zero calibration: sums of the sine and cosine of each steer encoder's raw reading (as an angle), so the
+    // average is a circular mean that works across the encoder's wrap point.
+    private final double[] calSteerSin;
+    private final double[] calSteerCos;
     private int steerZeroCalibrationCount = 0;
+    // Timed steer zero calibration: the task sampling the steer encoders, and when the sampling ends (null if not
+    // running).
+    private TrcTaskMgr.TaskObject steerZeroCalTaskObj = null;
+    private Double steerZeroCalEndTime = null;
     private String xModeOwner = null;
 
     /**
@@ -203,11 +242,21 @@ public class FrcSwerveBase extends FrcRobotBase
         this.swerveInfo = swerveInfo;
         // The parent class FrcRobotDrive is creating all the drive motors with generic parameters (e.g. Brake mode
         // on with VoltageComp).
+        steerZeros = readSteeringCalibrationData();
+        steerZerosInEncoders =
+            swerveInfo.steerEncoderMode == SteerEncoderMode.CtreFusedCanCoder ||
+            swerveInfo.steerEncoderMode == SteerEncoderMode.CtreSyncCanCoder;
         steerEncoders = createSteerEncoders();
+        calSteerSin = new double[steerEncoders.length];
+        calSteerCos = new double[steerEncoders.length];
         steerMotors = createSteerMotors();
+        if (steerZerosInEncoders)
+        {
+            configureCtreSteerFeedback();
+        }
         swerveModules = createSwerveModules();
         FrcSwerveDrive driveBase = new FrcSwerveDrive(
-            imu, swerveInfo.wheelBaseWidth, swerveInfo.wheelBaseLength,
+            imu, swerveInfo.baseParams.wheelBaseWidth, swerveInfo.baseParams.wheelBaseLength,
             swerveInfo.maxDriveVelocity, swerveInfo.maxTurnVelocity,
             swerveModules[MotorIndex.FrontLeft.value], swerveModules[MotorIndex.FrontRight.value],
             swerveModules[MotorIndex.BackLeft.value], swerveModules[MotorIndex.BackRight.value]);
@@ -234,9 +283,8 @@ public class FrcSwerveBase extends FrcRobotBase
             encoders[i] = FrcEncoder.createEncoder(
                 swerveInfo.steerEncoderNames[i], swerveInfo.steerEncoderType, swerveInfo.steerEncoderInverted[i],
                 swerveInfo.steerEncoderIds[i], swerveInfo.steerEncoderCanBusName);
-            encoders[i].setScaleAndOffset(
-                swerveInfo.steerEncoderScale, 0.0,
-                swerveInfo.steerEncoderZeros != null? swerveInfo.steerEncoderZeros[i]: 0.0);
+            // In the CTRE modes, the zero is the CANcoder magnet offset (see configureCtreSteerFeedback).
+            encoders[i].setScaleAndOffset(swerveInfo.steerEncoderScale, 0.0, steerZerosInEncoders? 0.0: steerZeros[i]);
         }
 
         return encoders;
@@ -269,6 +317,50 @@ public class FrcSwerveBase extends FrcRobotBase
 
         return motors;
     }   //createSteerMotors
+
+    /**
+     * This method configures the CTRE steer feedback (CtreFusedCanCoder or CtreSyncCanCoder mode): each CANcoder
+     * gets its steer zero as its magnet offset, and its TalonFX steer motor uses it as the feedback device.
+     */
+    private void configureCtreSteerFeedback()
+    {
+        for (int i = 0; i < steerEncoders.length; i++)
+        {
+            if (!(steerEncoders[i] instanceof FrcCANCoder) || !(steerMotors[i] instanceof FrcCANTalonFX))
+            {
+                throw new IllegalArgumentException(
+                    swerveInfo.steerEncoderMode + " needs CANcoder steer encoders and TalonFX steer motors.");
+            }
+
+            FrcCANCoder cancoder = (FrcCANCoder) steerEncoders[i];
+            cancoder.setAbsoluteRange(false);
+            cancoder.setZeroOffset(steerZeros[i]);
+            ((FrcCANTalonFX) steerMotors[i]).setFeedbackDevice(
+                swerveInfo.steerEncoderMode == SteerEncoderMode.CtreFusedCanCoder?
+                    FeedbackSensorSourceValue.FusedCANcoder: FeedbackSensorSourceValue.SyncCANcoder,
+                cancoder.getDeviceID(), swerveInfo.steerGearRatio, 1.0, true);
+        }
+    }   //configureCtreSteerFeedback
+
+    /**
+     * This method applies a steer zero to a steer encoder: the CANcoder magnet offset in the CTRE modes, the encoder
+     * zero offset otherwise.
+     *
+     * @param index specifies the swerve module index.
+     * @param zero specifies the steer zero in raw encoder units.
+     */
+    private void applySteerZero(int index, double zero)
+    {
+        if (steerZerosInEncoders)
+        {
+            ((FrcCANCoder) steerEncoders[index]).setZeroOffset(zero);
+        }
+        else
+        {
+            steerEncoders[index].setScaleAndOffset(swerveInfo.steerEncoderScale, 0.0, zero);
+        }
+        steerZeros[index] = zero;
+    }   //applySteerZero
 
     /**
      * This method creates and configures all swerve modules.
@@ -315,7 +407,8 @@ public class FrcSwerveBase extends FrcRobotBase
     }   //setXModeEnabled
 
     /**
-     * This method displays the steer zero calibration progress to the dashboard.
+     * This method displays the steer zero calibration progress to the dashboard: the sample count, and for each steer
+     * encoder its raw reading and the zero averaged so far.
      *
      * @param lineNum specifies the starting line number to display the info on the dashboard.
      * @return updated line number to the next available line on the dashboard.
@@ -324,62 +417,181 @@ public class FrcSwerveBase extends FrcRobotBase
     {
         if (steerZeroCalibrationCount > 0)
         {
-            dashboard.displayPrintf(
-                lineNum++, "Count = %d", steerZeroCalibrationCount);
-            dashboard.displayPrintf(
-                lineNum++, "Encoder: fl=%.3f/%f",
-                steerEncoders[MotorIndex.FrontLeft.value].getRawPosition(),
-                calSteerZeros[MotorIndex.FrontLeft.value] / steerZeroCalibrationCount);
-            dashboard.displayPrintf(
-                lineNum++, "Encoder: fr=%.3f/%f",
-                steerEncoders[MotorIndex.FrontRight.value].getRawPosition(),
-                calSteerZeros[MotorIndex.FrontRight.value] / steerZeroCalibrationCount);
-            dashboard.displayPrintf(
-                lineNum++, "Encoder: bl=%.3f/%f",
-                steerEncoders[MotorIndex.BackLeft.value].getRawPosition(),
-                calSteerZeros[MotorIndex.BackLeft.value] / steerZeroCalibrationCount);
-            dashboard.displayPrintf(
-                lineNum++, "Encoder: br=%.3f/%f",
-                steerEncoders[MotorIndex.BackRight.value].getRawPosition(),
-                calSteerZeros[MotorIndex.BackRight.value] / steerZeroCalibrationCount);
+            double[] zeros = getSteerZeroCalibration();
+
+            dashboard.displayPrintf(lineNum++, "Count = %d", steerZeroCalibrationCount);
+            for (int i = 0; i < steerEncoders.length; i++)
+            {
+                dashboard.displayPrintf(
+                    lineNum++, "Encoder: %s=%.3f/%f",
+                    swerveInfo.steerEncoderNames[i], steerEncoders[i].getRawPosition(), zeros[i]);
+            }
         }
 
         return lineNum;
     }   //displaySteerZeroCalibration
 
     /**
-     * This method starts the steering calibration.
+     * This method clears the steer zero calibration samples.
      */
-    public void startSteeringCalibration()
+    private void startSteeringCalibration()
     {
         steerZeroCalibrationCount = 0;
-        Arrays.fill(calSteerZeros, 0.0);
+        Arrays.fill(calSteerSin, 0.0);
+        Arrays.fill(calSteerCos, 0.0);
     }   //startSteeringCalibration
 
     /**
-     * This method stops the steering calibration and saves the calibration data to a file.
+     * This method starts a timed steer zero calibration: all wheels must be pointing straight forward. A task on the
+     * main robot thread samples the steer encoders for the given time, then saves and applies the zeros (see
+     * stopSteeringCalibration).
+     *
+     * @param sampleTime specifies how long to sample the steer encoders in seconds.
      */
-    public void stopSteeringCalibration()
+    public void startSteeringCalibration(double sampleTime)
     {
-        for (int i = 0; i < calSteerZeros.length; i++)
+        startSteeringCalibration();
+        steerZeroCalEndTime = TrcTimer.getCurrentTime() + sampleTime;
+        if (steerZeroCalTaskObj == null)
         {
-            calSteerZeros[i] /= steerZeroCalibrationCount;
+            steerZeroCalTaskObj = TrcTaskMgr.createTask(moduleName + ".steerZeroCalTask", this::steerZeroCalTask);
         }
-        steerZeroCalibrationCount = 0;
-        saveSteeringCalibrationData(calSteerZeros);
-    }   //stopSteeringCalibration
+        steerZeroCalTaskObj.registerTask(TrcTaskMgr.TaskType.POST_PERIODIC_TASK);
+    }   //startSteeringCalibration
 
     /**
-     * This method is called periodically to sample the steer encoders for averaging the zero position data.
+     * This method checks if a timed steer zero calibration is running.
+     *
+     * @return true if a timed steer zero calibration is running, false otherwise.
      */
-    public void runSteeringCalibration()
+    public boolean isSteeringCalibrationActive()
     {
-        for (int i = 0; i < calSteerZeros.length; i++)
+        return steerZeroCalEndTime != null;
+    }   //isSteeringCalibrationActive
+
+    /**
+     * This method samples the steer encoders periodically on the main robot thread until the sample time of a timed
+     * steer zero calibration is over, then saves and applies the zeros.
+     *
+     * @param taskType specifies the type of task being run.
+     * @param runMode specifies the competition mode that is running.
+     * @param slowPeriodicLoop specifies true if it is running the slow periodic loop on the main robot thread,
+     *        false otherwise.
+     */
+    private void steerZeroCalTask(TrcTaskMgr.TaskType taskType, TrcRobot.RunMode runMode, boolean slowPeriodicLoop)
+    {
+        runSteeringCalibration();
+        if (TrcTimer.getCurrentTime() >= steerZeroCalEndTime)
         {
-            calSteerZeros[i] += steerEncoders[i].getRawPosition();
+            stopSteeringCalibration();
+        }
+    }   //steerZeroCalTask
+
+    /**
+     * This method stops the task of a timed steer zero calibration if it is running.
+     */
+    private void stopSteerZeroCalTask()
+    {
+        if (steerZeroCalEndTime != null)
+        {
+            steerZeroCalTaskObj.unregisterTask();
+            steerZeroCalEndTime = null;
+        }
+    }   //stopSteerZeroCalTask
+
+    /**
+     * This method is called periodically to sample the steer encoders for averaging the zero positions. A sample is
+     * the encoder's absolute reading without any zero: in the CTRE modes the CANcoder reading already has the zero
+     * in effect taken out, so it is added back.
+     */
+    private void runSteeringCalibration()
+    {
+        for (int i = 0; i < steerEncoders.length; i++)
+        {
+            double rawPos = steerEncoders[i].getRawPosition() + (steerZerosInEncoders? steerZeros[i]: 0.0);
+            double angle = rawPos*2.0*Math.PI;
+
+            calSteerSin[i] += Math.sin(angle);
+            calSteerCos[i] += Math.cos(angle);
         }
         steerZeroCalibrationCount++;
     }   //runSteeringCalibration
+
+    /**
+     * This method returns the steer zeros averaged so far: the circular mean of each steer encoder's raw readings,
+     * in raw units (0.0 to 1.0).
+     * <p>
+     * A plain average fails when a wheel's forward position is at the encoder's wrap point: readings jittering
+     * between 0.99 and 0.01 average to 0.50, half a turn off. The circular mean treats each reading as a point on a
+     * circle (the tip of a clock hand: cos and sin of the reading as an angle), averages the points, and takes the
+     * angle of the average point (atan2). Points at 0.99 and 0.01 sit on either side of 12 o'clock, so their average
+     * is at 12 o'clock, i.e. 0.00.
+     * </p>
+     *
+     * @return steer zeros averaged so far, null if no sample has been taken.
+     */
+    public double[] getSteerZeroCalibration()
+    {
+        double[] zeros = null;
+
+        if (steerZeroCalibrationCount > 0)
+        {
+            zeros = new double[steerEncoders.length];
+            for (int i = 0; i < zeros.length; i++)
+            {
+                double zero = Math.atan2(calSteerSin[i], calSteerCos[i])/(2.0*Math.PI);
+                zeros[i] = zero < 0.0? zero + 1.0: zero;
+            }
+        }
+
+        return zeros;
+    }   //getSteerZeroCalibration
+
+    /**
+     * This method stops the steer zero calibration. It saves the averaged zeros to the zero offset file, which is
+     * read at the next startup, and applies them right away. In SyncToMotorEncoder mode the steer motors are synced
+     * to the steer encoders at startup, so the new zeros take effect on the steer motors at the next startup.
+     *
+     * @return true if the zeros were saved and applied, false if no sample was taken (nothing is saved).
+     */
+    public boolean stopSteeringCalibration()
+    {
+        double[] zeros = getSteerZeroCalibration();
+        boolean success = zeros != null;
+
+        stopSteerZeroCalTask();
+        steerZeroCalibrationCount = 0;
+        if (success)
+        {
+            saveSteeringCalibrationData(zeros);
+            for (int i = 0; i < zeros.length; i++)
+            {
+                applySteerZero(i, zeros[i]);
+            }
+            tracer.traceInfo(moduleName, "Steer zeros saved and applied: %s", Arrays.toString(zeros));
+            if (swerveInfo.steerEncoderMode == SteerEncoderMode.SyncToMotorEncoder)
+            {
+                tracer.traceWarn(
+                    moduleName,
+                    "SyncToMotorEncoder: restart the robot code to sync the steer motors to the new zeros.");
+            }
+        }
+        else
+        {
+            tracer.traceWarn(moduleName, "Steer zero calibration stopped without samples, nothing saved.");
+        }
+
+        return success;
+    }   //stopSteeringCalibration
+
+    /**
+     * This method cancels the steer zero calibration without saving or applying anything.
+     */
+    public void cancelSteeringCalibration()
+    {
+        stopSteerZeroCalTask();
+        steerZeroCalibrationCount = 0;
+    }   //cancelSteeringCalibration
 
     /**
      * This method saves the calibration data to a file on the Robot Controller.
@@ -407,9 +619,10 @@ public class FrcSwerveBase extends FrcRobotBase
     }   //saveSteeringCalibrationData
 
     /**
-     * This method reads the steering zero calibration data from the calibration data file.
+     * This method reads the steering zero calibration data from the calibration data file if it exists, otherwise it
+     * returns the zeros in SwerveInfo (all 0.0 if none).
      *
-     * @return calibration data of all four swerve modules.
+     * @return steer zeros of all swerve modules in raw encoder units.
      */
     public double[] readSteeringCalibrationData()
     {
@@ -444,7 +657,7 @@ public class FrcSwerveBase extends FrcRobotBase
             catch (FileNotFoundException e)
             {
                 tracer.traceWarn(moduleName, "Steering calibration data file not found, using built-in defaults.");
-                steerZeros = swerveInfo.steerEncoderZeros.clone();
+                steerZeros = null;
             }
             catch (NumberFormatException e)
             {
@@ -452,7 +665,13 @@ public class FrcSwerveBase extends FrcRobotBase
             }
         }
 
-        return steerZeros != null? steerZeros: swerveInfo.steerEncoderZeros.clone();
+        if (steerZeros == null)
+        {
+            steerZeros = swerveInfo.steerEncoderZeros != null?
+                swerveInfo.steerEncoderZeros.clone(): new double[swerveInfo.steerEncoderNames.length];
+        }
+
+        return steerZeros;
     }   //readSteeringCalibrationData
 
 }   //class FrcSwerveBase

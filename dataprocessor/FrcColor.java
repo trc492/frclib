@@ -77,4 +77,4 @@ public class FrcColor extends TrcColor
             TrcUtil.clipRange(blue, 0, 255)/255.0);
     }   //FrcColor
 
- }   //class FrcColor
+}   //class FrcColor

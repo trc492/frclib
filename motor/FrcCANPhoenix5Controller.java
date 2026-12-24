@@ -116,7 +116,7 @@ public abstract class FrcCANPhoenix5Controller<T extends BaseTalon> extends TrcM
     public int getErrorCount()
     {
         return errorCount;
-    } //getErrorCount
+    }   //getErrorCount
 
     /**
      * The method returns the last error code. If there is none, null is returned.
@@ -726,7 +726,7 @@ public abstract class FrcCANPhoenix5Controller<T extends BaseTalon> extends TrcM
     public TrcPidController.PidCoefficients getMotorCurrentPidCoefficients()
     {
         return getPidCoefficients(PIDSLOT_CURRENT);
-    }   //geteMotorCurrentPidCoefficients
+    }   //getMotorCurrentPidCoefficients
 
     /**
      * This method sets the FeedForward coefficients of the motor controller's velocity PID controller.

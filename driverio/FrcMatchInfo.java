@@ -23,6 +23,7 @@
 package frclib.driverio;
 
 import java.util.Date;
+import java.util.Locale;
 
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.DriverStation.Alliance;
@@ -100,5 +101,18 @@ public class FrcMatchInfo
                " location=" + location +
                " gameMsg=\"" + gameSpecificMessage + "\"";
     }   //toString
+
+    /**
+     * This method returns the log file name for this match: "<event>_<matchType><nnn>_<suffix>", or just the suffix
+     * if there is no match info (FMS not attached). The trace log and data log add the date-time stamp in front.
+     *
+     * @param suffix specifies the name suffix (e.g. the robot mode).
+     * @return log file name.
+     */
+    public String getLogName(String suffix)
+    {
+        return eventName != null?
+            String.format(Locale.US, "%s_%s%03d_%s", eventName, matchType, matchNumber, suffix): suffix;
+    }   //getLogName
 
 }   //class FrcMatchInfo

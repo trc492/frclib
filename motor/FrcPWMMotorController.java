@@ -213,7 +213,7 @@ public class FrcPWMMotorController<T extends PWMMotorController> extends TrcMoto
     public void disableMotorFwdLimitSwitch()
     {
         throw new UnsupportedOperationException("Motor controller does not support limit switches.");
-    }   //disableMotorRevLimitSwitch
+    }   //disableMotorFwdLimitSwitch
 
     /**
      * This method checks if the reverse limit switch is enabled.
@@ -524,7 +524,7 @@ public class FrcPWMMotorController<T extends PWMMotorController> extends TrcMoto
     public TrcPidController.PidCoefficients getMotorCurrentPidCoefficients()
     {
         throw new UnsupportedOperationException("Motor controller does not support getMotorCurretPidCoefficients.");
-    }   //geteMotorCurrentPidCoefficients
+    }   //getMotorCurrentPidCoefficients
 
     /**
      * This method sets the FeedForward coefficients of the motor controller's velocity PID controller.

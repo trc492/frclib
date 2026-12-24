@@ -204,4 +204,4 @@ public class FrcEncoder extends Encoder implements TrcEncoder
         this.zeroOffset = zeroOffset;
     }   //setScaleAndOffset
 
-}   //interface FrcEncoder
+}   //class FrcEncoder

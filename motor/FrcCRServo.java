@@ -188,7 +188,7 @@ public class FrcCRServo extends TrcMotor
     public void disableMotorFwdLimitSwitch()
     {
         throw new UnsupportedOperationException("CRServo does not support limit switches.");
-    }   //disableMotorRevLimitSwitch
+    }   //disableMotorFwdLimitSwitch
 
     /**
      * This method checks if the reverse limit switch is enabled.
@@ -497,7 +497,7 @@ public class FrcCRServo extends TrcMotor
     public TrcPidController.PidCoefficients getMotorCurrentPidCoefficients()
     {
         throw new UnsupportedOperationException("CRServo does not support getMotorCurretPidCoefficients.");
-    }   //geteMotorCurrentPidCoefficients
+    }   //getMotorCurrentPidCoefficients
 
     /**
      * This method sets the FeedForward coefficients of the motor controller's velocity PID controller.

@@ -121,7 +121,7 @@ public class FrcCANCoder extends CANcoder implements TrcEncoder
     public int getErrorCount()
     {
         return errorCount;
-    } //getErrorCount
+    }   //getErrorCount
 
     /**
      * The method returns the last error code. If there is none, null is returned.

@@ -31,6 +31,12 @@ import edu.wpi.first.util.sendable.SendableRegistry;
 import trclib.sensor.TrcGyro;
 import trclib.timer.TrcTimer;
 
+/**
+ * This class implements the navX gyro (AHRS) as a TrcGyro in the TRC robot frame: X forward, Y left, Z up, rotations
+ * counter-clockwise positive (right-hand rule). The navX board frame is X right (pitch), Y forward (roll), Z up, with
+ * yaw (getAngle, getRate) clockwise positive, so X is the navX roll, Y is the negated navX pitch and Z is the negated
+ * navX yaw.
+ */
 public class FrcAHRSGyro extends TrcGyro
 {
     private class GyroInfo implements Sendable
@@ -83,11 +89,11 @@ public class FrcAHRSGyro extends TrcGyro
 
         if (dataType == DataType.ROTATION_RATE)
         {
-            value = ahrs.getRawGyroX();
+            value = ahrs.getRawGyroY();
         }
         else if (dataType == DataType.HEADING)
         {
-            value = ahrs.getPitch();
+            value = ahrs.getRoll();
         }
         SensorData<Double> data = new SensorData<>(TrcTimer.getCurrentTime(), value);
 
@@ -106,11 +112,11 @@ public class FrcAHRSGyro extends TrcGyro
 
         if (dataType == DataType.ROTATION_RATE)
         {
-            value = ahrs.getRawGyroY();
+            value = -ahrs.getRawGyroX();
         }
         else if (dataType == DataType.HEADING)
         {
-            value = ahrs.getRoll();
+            value = -ahrs.getPitch();
         }
         SensorData<Double> data = new SensorData<>(TrcTimer.getCurrentTime(), value);
 
@@ -129,11 +135,11 @@ public class FrcAHRSGyro extends TrcGyro
 
         if (dataType == DataType.ROTATION_RATE)
         {
-            value = ahrs.getRate();
+            value = -ahrs.getRate();
         }
         else if (dataType == DataType.HEADING)
         {
-            value = ahrs.getAngle();
+            value = -ahrs.getAngle();
         }
         SensorData<Double> data = new SensorData<>(TrcTimer.getCurrentTime(), value);
 
@@ -180,7 +186,7 @@ public class FrcAHRSGyro extends TrcGyro
      */
     public SensorData<Double> getXRotationRate()
     {
-        return new SensorData<>(TrcTimer.getCurrentTime(), xSign*ahrs.getRawGyroX());
+        return new SensorData<>(TrcTimer.getCurrentTime(), xSign*ahrs.getRawGyroY());
     }   //getXRotationRate
 
     /**
@@ -190,7 +196,7 @@ public class FrcAHRSGyro extends TrcGyro
      */
     public SensorData<Double> getYRotationRate()
     {
-        return new SensorData<>(TrcTimer.getCurrentTime(), ySign*ahrs.getRawGyroY());
+        return new SensorData<>(TrcTimer.getCurrentTime(), -ySign*ahrs.getRawGyroX());
     }   //getYRotationRate
 
     /**
@@ -200,7 +206,7 @@ public class FrcAHRSGyro extends TrcGyro
      */
     public SensorData<Double> getZRotationRate()
     {
-        return new SensorData<>(TrcTimer.getCurrentTime(), zSign*ahrs.getRate());
+        return new SensorData<>(TrcTimer.getCurrentTime(), -zSign*ahrs.getRate());
     }   //getZRotationRate
 
     /**
@@ -212,7 +218,7 @@ public class FrcAHRSGyro extends TrcGyro
      */
     public SensorData<Double> getXHeading()
     {
-        return new SensorData<>(TrcTimer.getCurrentTime(), xSign*ahrs.getPitch());
+        return new SensorData<>(TrcTimer.getCurrentTime(), xSign*ahrs.getRoll());
     }   //getXHeading
 
     /**
@@ -224,7 +230,7 @@ public class FrcAHRSGyro extends TrcGyro
      */
     public SensorData<Double> getYHeading()
     {
-        return new SensorData<>(TrcTimer.getCurrentTime(), ySign*ahrs.getRoll());
+        return new SensorData<>(TrcTimer.getCurrentTime(), -ySign*ahrs.getPitch());
     }   //getYHeading
 
     /**
@@ -236,7 +242,7 @@ public class FrcAHRSGyro extends TrcGyro
      */
     public SensorData<Double> getZHeading()
     {
-        return new SensorData<>(TrcTimer.getCurrentTime(), zSign*ahrs.getAngle());
+        return new SensorData<>(TrcTimer.getCurrentTime(), -zSign*ahrs.getAngle());
     }   //getZHeading
 
     /**

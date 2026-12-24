@@ -93,7 +93,7 @@ public class FrcRelay extends Relay implements TrcExclusiveSubsystem
     public boolean isInverted()
     {
         return inverted;
-    }   //isInvereted
+    }   //isInverted
 
     /**
      * This method will observe if the relay is in inverted mode and will act accordingly.
@@ -206,7 +206,7 @@ public class FrcRelay extends Relay implements TrcExclusiveSubsystem
     public void cancel()
     {
         cancel(null);
-    }   //cacnel
+    }   //cancel
 
     /**
      * This method is a timer callback when the duration has expired.

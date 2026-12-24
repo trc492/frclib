@@ -32,9 +32,9 @@ import org.photonvision.targeting.PhotonPipelineResult;
 import org.photonvision.targeting.PhotonTrackedTarget;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import edu.wpi.first.math.geometry.Pose2d;
@@ -55,7 +55,6 @@ import trclib.robotcore.TrcDbgTrace;
 import trclib.timer.TrcTimer;
 import trclib.vision.TrcVision;
 import trclib.vision.TrcVisionPerformanceMetrics;
-import trclib.vision.TrcVisionTargetInfo;
 
 /**
  * This class implements vision detection using PhotonLib extending PhotonCamera.
@@ -63,20 +62,16 @@ import trclib.vision.TrcVisionTargetInfo;
 public class FrcPhotonVision extends PhotonCamera
 {
     /**
-     * This class encapsulates info of the detected object. It extends TrcOpenCvDetector.DetectedObject that requires
-     * it to provide a method to return the detected object rect and area.
+     * This class encapsulates info of a detected target. It extends TrcVision.TargetInfo so the target can be used by
+     * trclib vision consumers (e.g. TrcVisionLocalizer). Poses are in the TRC robot frame (X forward, Y left, angle
+     * CCW positive), in inches and degrees.
      */
-    public class DetectedObject implements TrcVisionTargetInfo.ObjectInfo
+    public class TargetInfo extends TrcVision.TargetInfo
     {
         public final PhotonPipelineResult result;
         public final PhotonTrackedTarget target;
         public final double timestamp;
-        public final Rect rect;
-        public final double area;
-        public final TrcPose2D targetPose;
-        public final TrcPose2D robotPose;
-        public final Point[] corners = new Point[4];
-        public final double pixelWidth, pixelHeight, rotatedRectAngle;
+        private final Point[] corners = new Point[4];
 
         /**
          * Constructor: Creates an instance of the object.
@@ -84,17 +79,18 @@ public class FrcPhotonVision extends PhotonCamera
          * @param result specifies the latest detection result object.
          * @param target specifies the photon detected target.
          * @param robotToCamera specifies the Transform3d of the camera position on the robot.
-         * @param robotPose specifies the estimated robot pose.
+         * @param robotPose specifies the estimated robot field pose, null if not available.
          */
-        public DetectedObject(
+        public TargetInfo(
             PhotonPipelineResult result, PhotonTrackedTarget target, Transform3d robotToCamera, TrcPose2D robotPose)
         {
+            super(target.getFiducialId() >= 0? Integer.toString(target.getFiducialId()): "Object",
+                  FrcPhotonVision.this.cameraInfo, null);
             this.result = result;
             this.target = target;
             this.timestamp = result.getTimestampSeconds();
-            this.rect = getObjectRect();
-            this.area = target.getArea();
-            this.targetPose = getTargetPose(target, target.getBestCameraToTarget(), robotToCamera);
+            this.targetPose2d = FrcPhotonVision.this.getTargetPose(
+                target, target.getBestCameraToTarget(), robotToCamera);
             this.robotPose = robotPose;
             for (int i = 0; i < corners.length; i++)
             {
@@ -106,15 +102,31 @@ public class FrcPhotonVision extends PhotonCamera
             {
                 pixelWidth = side1;
                 pixelHeight = side2;
-                rotatedRectAngle = Math.toDegrees(Math.atan((corners[1].y - corners[0].y) / (corners[1].x - corners[0].x)));
+                rotatedRectAngle =
+                    Math.toDegrees(Math.atan((corners[1].y - corners[0].y)/(corners[1].x - corners[0].x)));
             }
             else
             {
                 pixelWidth = side2;
                 pixelHeight = side1;
-                rotatedRectAngle = Math.toDegrees(Math.atan((corners[2].y - corners[1].y) / (corners[2].x - corners[1].x)));
+                rotatedRectAngle =
+                    Math.toDegrees(Math.atan((corners[2].y - corners[1].y)/(corners[2].x - corners[1].x)));
             }
-        }   //DetectedObject
+            pixelRect = getDetectedRect(corners);
+            normalizedTargetArea = target.getArea()/100.0;
+            targetDistance = targetPose2d != null? TrcUtil.magnitude(targetPose2d.x, targetPose2d.y): null;
+        }   //TargetInfo
+
+        /**
+         * This method returns the string form of the detected target.
+         *
+         * @return string form of the detected target.
+         */
+        @Override
+        public String toString()
+        {
+            return super.toString() + String.format(Locale.US, ", timestamp=%.6f, target=%s", timestamp, target);
+        }   //toString
 
         /**
          * This method adds a transform to the detected target and returns the result 2D pose projected on the ground.
@@ -127,7 +139,8 @@ public class FrcPhotonVision extends PhotonCamera
         public TrcPose2D addTransformToTarget(
             PhotonTrackedTarget target, Transform3d robotToCam, Transform3d transform)
         {
-            return getTargetPose(target, target.getBestCameraToTarget().plus(transform), robotToCam);
+            return FrcPhotonVision.this.getTargetPose(
+                target, target.getBestCameraToTarget().plus(transform), robotToCam);
         }   //addTransformToTarget
 
         /**
@@ -153,81 +166,81 @@ public class FrcPhotonVision extends PhotonCamera
             return rect;
         }   //getDetectedRect
 
+        //
+        // Implements TrcVision.TargetInfo abstract methods.
+        //
+
         /**
-         * This method returns the rect of the detected object.
+         * This method returns the estimated robot field pose from this detection.
          *
-         * @return rect of the detected object.
+         * @return robot field pose, null if not available.
          */
         @Override
-        public Rect getObjectRect()
+        public TrcPose2D getRobotPose()
         {
-            // Calculate rect from AprilTag detection corner points.
-            return getDetectedRect(corners);
-        }   //getObjectRect
+            return robotPose != null? robotPose.clone(): null;
+        }   //getRobotPose
 
         /**
-         * This method returns the area of the detected object.
+         * This method returns the 2D pose on the ground of the detected target relative to the camera, in robot
+         * axes. The angle is the target's own orientation for a 3D (AprilTag) detection, 0 for a 2D detection.
          *
-         * @return area of the detected object.
+         * @return target pose relative to the camera, null if not available.
          */
         @Override
-        public double getObjectArea()
+        public TrcPose2D getTargetPose()
         {
-            return area;
-        }   //getObjectArea
-
-        // /**
-        //  * This method returns the rect of the detected object.
-        //  *
-        //  * @param target specifies the detected target.
-        //  * @return rect of the detected target.
-        //  */
-        // private Rect getRect(PhotonTrackedTarget target)
-        // {
-        //     Rect rect = null;
-        //     List<TargetCorner> corners = target.getDetectedCorners();
-        //     TargetCorner lowerLeftCorner = null;
-        //     TargetCorner lowerRightCorner = null;
-        //     TargetCorner upperLeftCorner = null;
-        //     TargetCorner upperRightCorner = null;
-
-        //     if (corners != null && corners.size() >= 4)
-        //     {
-        //         lowerLeftCorner = corners.get(0);
-        //         lowerRightCorner = corners.get(1);
-        //         upperRightCorner = corners.get(2);
-        //         upperLeftCorner = corners.get(3);
-        //     }
-        //     else if ((corners = target.getMinAreaRectCorners()) != null && corners.size() >= 4)
-        //     {
-        //         upperLeftCorner = corners.get(0);
-        //         upperRightCorner = corners.get(1);
-        //         lowerRightCorner = corners.get(2);
-        //         lowerLeftCorner = corners.get(3);
-        //     }
-
-        //     if (upperLeftCorner != null)
-        //     {
-        //         double width =
-        //             ((upperRightCorner.x - upperLeftCorner.x) + (lowerRightCorner.x - lowerLeftCorner.x))/2.0;
-        //         double height =
-        //             ((lowerLeftCorner.y - upperLeftCorner.y) + (lowerRightCorner.y - upperRightCorner.y))/2.0;
-        //         rect = new Rect((int)upperLeftCorner.x, (int)upperLeftCorner.y, (int)width, (int)height);
-        //         staticTracer.traceDebug(
-        //             moduleName + ".Id" + target.getFiducialId(),
-        //             " UpperLeft: x=" + upperLeftCorner.x + ", y=" + upperLeftCorner.y +
-        //             "\nUpperRight: x=" + upperRightCorner.x + ", y=" + upperRightCorner.y +
-        //             "\n LowerLeft: x=" +  lowerLeftCorner.x + ", y=" + lowerLeftCorner.y +
-        //             "\nLowerRight: x=" +  lowerRightCorner.x + ", y=" + lowerRightCorner.y);
-        //     }
-
-        //     return rect;
-        // }   //getRect
+            return targetPose2d != null? targetPose2d.clone(): null;
+        }   //getTargetPose
 
         /**
-         * This method returns the object's pixel width.
+         * This method returns the target's ground distance from the camera.
          *
-         * @return object pixel width, null if not supported.
+         * @return target ground distance in inches, null if not available.
+         */
+        @Override
+        public Double getTargetDistance()
+        {
+            return targetDistance;
+        }   //getTargetDistance
+
+        /**
+         * This method returns the target's real world width.
+         *
+         * @return null, not supported.
+         */
+        @Override
+        public Double getTargetWidth()
+        {
+            return null;
+        }   //getTargetWidth
+
+        /**
+         * This method returns the normalized area of the detected target.
+         *
+         * @return normalized area of the detected target (0.0 to 1.0).
+         */
+        @Override
+        public Double getNormalizedTargetArea()
+        {
+            return normalizedTargetArea;
+        }   //getNormalizedTargetArea
+
+        /**
+         * This method returns the pixel rect of the detected target, calculated from the MinAreaRect corners.
+         *
+         * @return pixel rect of the detected target.
+         */
+        @Override
+        public Rect getPixelRect()
+        {
+            return pixelRect;
+        }   //getPixelRect
+
+        /**
+         * This method returns the pixel width of the detected target (the shorter side of the rotated rect).
+         *
+         * @return target pixel width.
          */
         @Override
         public Double getPixelWidth()
@@ -236,9 +249,9 @@ public class FrcPhotonVision extends PhotonCamera
         }   //getPixelWidth
 
         /**
-         * This method returns the object's pixel height.
+         * This method returns the pixel height of the detected target (the longer side of the rotated rect).
          *
-         * @return object pixel height, null if not supported.
+         * @return target pixel height.
          */
         @Override
         public Double getPixelHeight()
@@ -247,9 +260,9 @@ public class FrcPhotonVision extends PhotonCamera
         }   //getPixelHeight
 
         /**
-         * This method returns the object's rotated rectangle angle.
+         * This method returns the target's rotated rectangle angle.
          *
-         * @return rotated rectangle angle.
+         * @return rotated rectangle angle in degrees.
          */
         @Override
         public Double getRotatedRectAngle()
@@ -258,40 +271,7 @@ public class FrcPhotonVision extends PhotonCamera
         }   //getRotatedRectAngle
 
         /**
-         * This method returns the pose of the detected object relative to the camera.
-         *
-         * @return pose of the detected object relative to camera.
-         */
-        @Override
-        public TrcPose2D getObjectPose()
-        {
-            return targetPose.clone();
-        }   //getObjectPose
-
-        /**
-         * This method returns the objects real world width.
-         *
-         * @return object real world width, null if not supported.
-         */
-        @Override
-        public Double getObjectWidth()
-        {
-            return null;
-        }   //getObjectWidth
-
-        /**
-         * This method returns the objects real world depth.
-         *
-         * @return object real world depth, null if not supported.
-         */
-        @Override
-        public Double getObjectDepth()
-        {
-            return Math.hypot(targetPose.x, targetPose.y);
-        }   //getObjectDepth
-
-        /**
-         * This method returns the rotated rect vertices of the detected object.
+         * This method returns the rotated rect vertices of the detected target.
          *
          * @return rotated rect vertices.
          */
@@ -302,20 +282,18 @@ public class FrcPhotonVision extends PhotonCamera
         }   //getRotatedRectVertices
 
         /**
-         * This method returns the string form of the target info.
+         * This method returns the age of the frame of this detection, on the FPGA clock that PhotonLib timestamps
+         * use.
          *
-         * @return string form of the target info.
+         * @return frame age in seconds.
          */
         @Override
-        public String toString()
+        public double getFrameAge()
         {
-            return "{pose=" + targetPose +
-                   ",robotPose=" + robotPose +
-                   ",target=" + target +
-                   ",timestamp=" + timestamp + "}";
-        }   //toString
+            return Timer.getFPGATimestamp() - timestamp;
+        }   //getFrameAge
 
-    }   //class DetectedObject
+    }   //class TargetInfo
 
     /**
      * This class encapsulates all info necessary for vision to determine the robot estimated pose.
@@ -361,7 +339,8 @@ public class FrcPhotonVision extends PhotonCamera
 
     protected final TrcDbgTrace tracer;
     protected final String instanceName;
-    private final TrcVision.ObjectInfo objectInfo;
+    private final TrcVision.CameraInfo cameraInfo;
+    private final TrcVision.TargetGroundOffset targetGroundOffset;
     private final CameraLocation cameraLocation;
     protected final Transform3d robotToCamera;
     private TrcVisionPerformanceMetrics performanceMetrics = null;
@@ -370,27 +349,29 @@ public class FrcPhotonVision extends PhotonCamera
      * Constructor: Create an instance of the object.
      *
      * @param camInfo specifies the camera info.
-     * @param objectInfo specifies the method to call to get object info.
+     * @param targetGroundOffset specifies the method to call to get the target ground offset, used by the 2D model.
      * @param cameraLocation specifies the method to call to get the robot to camera transform. This is useful if
      *        the camera is not mounted fixed on the robot but on a turret, for example. We will call this method
      *        so that it will dynamically determine the robotToCamera transform. This can be null if the camera
      *        is mounted fixed in which case the robotToCamera will be determined by camInfo.
      */
     public FrcPhotonVision(
-        TrcVision.CameraInfo camInfo, TrcVision.ObjectInfo objectInfo, CameraLocation cameraLocation)
+        TrcVision.CameraInfo camInfo, TrcVision.TargetGroundOffset targetGroundOffset, CameraLocation cameraLocation)
     {
         super(camInfo.camName);
         this.tracer = new TrcDbgTrace();
         this.instanceName = camInfo.camName;
-        this.objectInfo = objectInfo;
+        this.cameraInfo = camInfo;
+        this.targetGroundOffset = targetGroundOffset;
         this.cameraLocation = cameraLocation;
+        // The TRC robot frame and TrcPose3D angles match WPILib's: only inches/degrees to meters/radians.
         this.robotToCamera = new Transform3d(
-            new Translation3d(Units.inchesToMeters(camInfo.camPose.y),
-                              -Units.inchesToMeters(camInfo.camPose.x),
+            new Translation3d(Units.inchesToMeters(camInfo.camPose.x),
+                              Units.inchesToMeters(camInfo.camPose.y),
                               Units.inchesToMeters(camInfo.camPose.z)),
             new Rotation3d(Units.degreesToRadians(camInfo.camPose.roll),
-                           Units.degreesToRadians(-camInfo.camPose.pitch),
-                           Units.degreesToRadians(-camInfo.camPose.yaw)));
+                           Units.degreesToRadians(camInfo.camPose.pitch),
+                           Units.degreesToRadians(camInfo.camPose.yaw)));
     }   //FrcPhotonVision
 
     /**
@@ -412,7 +393,7 @@ public class FrcPhotonVision extends PhotonCamera
     public Transform3d getRobotToCamera()
     {
         return cameraLocation != null? cameraLocation.getRobotToCamera(): robotToCamera;
-    }   //getStaticRobotToCamera
+    }   //getRobotToCamera
 
     /**
      * This method enables/disables performance metrics.
@@ -454,9 +435,9 @@ public class FrcPhotonVision extends PhotonCamera
         Translation2d translation2d = translation.toTranslation2d();
         Rotation2d rotation2d = rotation.toRotation2d();
         return new TrcPose2D(
-            -Units.metersToInches(translation2d.getY()),
             Units.metersToInches(translation2d.getX()),
-            -rotation2d.getDegrees());
+            Units.metersToInches(translation2d.getY()),
+            rotation2d.getDegrees());
     }   //projectTo2d
 
     /**
@@ -517,167 +498,153 @@ public class FrcPhotonVision extends PhotonCamera
                 Vector3D.crossProduct(tagXAxis, robotForward).getNorm(),
                 Vector3D.dotProduct(tagXAxis, robotForward));
             angle *= Math.signum(tagXAxis.dotProduct(new Vector3D(0, 1, 0)));
-            double deltaX = Units.metersToInches(-camToTargetTranslation.getY());
-            double deltaY = Units.metersToInches(camToTargetTranslation.getX());
-            // double deltaAngle = Math.toDegrees(Math.atan(deltaX / deltaY));
-            targetPose = new TrcPose2D(deltaX, deltaY, Units.radiansToDegrees(angle));
+            double deltaX = Units.metersToInches(camToTargetTranslation.getX());
+            double deltaY = Units.metersToInches(camToTargetTranslation.getY());
+            targetPose = new TrcPose2D(deltaX, deltaY, -Units.radiansToDegrees(angle));
         }
         else
         {
             // Use PhotonVision 2D model.
             double camPitchRadians = -robotToCam.getRotation().getY();
             double targetPitchRadians = Units.degreesToRadians(target.getPitch());
-            double targetYawDegrees = target.getYaw();
-            double targetYawRadians = Units.degreesToRadians(targetYawDegrees);
+            // PhotonVision yaw is positive to the right (clockwise).
+            double targetBearingRadians = -Units.degreesToRadians(target.getYaw());
             double targetDistanceInches =
-                (objectInfo.getObjectGroundOffset(target) - Units.metersToInches(robotToCam.getZ())) /
+                (targetGroundOffset.getOffset(target) - Units.metersToInches(robotToCam.getZ())) /
                 Math.tan(camPitchRadians + targetPitchRadians);
+            // The 2D model gives no target orientation.
             targetPose = new TrcPose2D(
-                targetDistanceInches * Math.sin(targetYawRadians),
-                targetDistanceInches * Math.cos(targetYawRadians),
-                targetYawDegrees);
+                targetDistanceInches * Math.cos(targetBearingRadians),
+                targetDistanceInches * Math.sin(targetBearingRadians),
+                0.0);
         }
 
         return targetPose;
     }   //getTargetPose
 
     /**
-     * This method returns the array of detected objects.
+     * This method returns all the targets detected in the latest frame.
      *
-     * @param comparator specifies comparator for sorting the detected objects, can be null if not provided.
-     * @return array of detected objects.
+     * @param comparator specifies the comparator to sort the targets, null to keep PhotonVision's order (the
+     *        pipeline's target sort setting).
+     * @return detected targets, null if none.
      */
-    public DetectedObject[] getDetectedObjects(Comparator<? super PhotonTrackedTarget> comparator)
+    public ArrayList<TargetInfo> getDetectedTargets(Comparator<? super TargetInfo> comparator)
     {
-        DetectedObject[] detectedObjs = null;
+        ArrayList<TargetInfo> detectedTargets = null;
         double startTime = TrcTimer.getCurrentTime();
         List<PhotonPipelineResult> results = getAllUnreadResults();
-        if (performanceMetrics != null) performanceMetrics.logProcessingTime(startTime);
 
+        if (performanceMetrics != null) performanceMetrics.logProcessingTime(startTime);
         if (!results.isEmpty())
         {
+            // The list is time sorted with the most recent entry at the end.
             PhotonPipelineResult result = results.get(results.size() - 1);
 
             if (result.hasTargets())
             {
+                detectedTargets = new ArrayList<>();
+                for (PhotonTrackedTarget target: result.getTargets())
+                {
+                    detectedTargets.add(
+                        new TargetInfo(result, target, robotToCamera, getRobotEstimatedPose(target, robotToCamera)));
+                }
+
+                if (comparator != null && detectedTargets.size() > 1)
+                {
+                    detectedTargets.sort(comparator);
+                }
+
+                for (int i = 0; i < detectedTargets.size(); i++)
+                {
+                    tracer.traceDebug(instanceName, "[%d] DetectedTarget=%s", i, detectedTargets.get(i));
+                }
+            }
+        }
+
+        return detectedTargets;
+    }   //getDetectedTargets
+
+    /**
+     * This method returns the best target detected in the latest frame: the first one after sorting.
+     *
+     * @param comparator specifies the comparator to sort the targets, null to keep PhotonVision's order (the
+     *        pipeline's target sort setting).
+     * @return best detected target, null if none.
+     */
+    public TargetInfo getBestDetectedTarget(Comparator<? super TargetInfo> comparator)
+    {
+        ArrayList<TargetInfo> detectedTargets = getDetectedTargets(comparator);
+        return detectedTargets != null? detectedTargets.get(0): null;
+    }   //getBestDetectedTarget
+
+    /**
+     * This method returns the detected AprilTags matching the given IDs, from the most recent unread frame that has
+     * any of them.
+     *
+     * @param comparator specifies the comparator to sort the AprilTags, null to keep PhotonVision's order.
+     * @param aprilTagIds specifies the AprilTag IDs to look for, none (or null) for any AprilTag.
+     * @return detected AprilTags, null if none.
+     */
+    public ArrayList<TargetInfo> getDetectedAprilTags(Comparator<? super TargetInfo> comparator, int... aprilTagIds)
+    {
+        ArrayList<TargetInfo> detectedAprilTags = null;
+        double startTime = TrcTimer.getCurrentTime();
+        List<PhotonPipelineResult> results = getAllUnreadResults();
+
+        if (performanceMetrics != null) performanceMetrics.logProcessingTime(startTime);
+        for (int i = results.size() - 1; detectedAprilTags == null && i >= 0; i--)
+        {
+            PhotonPipelineResult result = results.get(i);
+
+            if (result.hasTargets())
+            {
+                double timestamp = result.getTimestampSeconds();
                 List<PhotonTrackedTarget> targets = result.getTargets();
+                ArrayList<TargetInfo> matchedTags = new ArrayList<>();
 
-                if (comparator != null)
+                tracer.traceDebug(
+                    instanceName, "[%d]: timestamp=%.6f, latency=%.6f, numTargets=%d",
+                    i, timestamp, Timer.getFPGATimestamp() - timestamp, targets.size());
+                for (PhotonTrackedTarget target: targets)
                 {
-                    Collections.sort(targets, comparator);
-                }
-                detectedObjs = new DetectedObject[targets.size()];
-                for (int i = 0; i < targets.size(); i++)
-                {
-                    PhotonTrackedTarget target = targets.get(i);
-                    detectedObjs[i] = new DetectedObject(
-                        result, target, robotToCamera, getRobotEstimatedPose(target, robotToCamera));
-                    tracer.traceDebug(instanceName, "[" + i + "] DetectedObj=" + detectedObjs[i]);
-                }
-            }
-        }
-
-        return detectedObjs;
-    }   //getDetectedObjects
-
-    /**
-     * This method returns the best detected object.
-     *
-     * @param comparator specifies comparator for sorting the detected objects, can be null if not provided.
-     * @return best detected object.
-     */
-    public DetectedObject getBestDetectedObject(Comparator<? super PhotonTrackedTarget> comparator)
-    {
-        DetectedObject bestDetectedObj = null;
-        double startTime = TrcTimer.getCurrentTime();
-        List<PhotonPipelineResult> results = getAllUnreadResults();
-        if (performanceMetrics != null) performanceMetrics.logProcessingTime(startTime);
-
-        if (!results.isEmpty())
-        {
-            PhotonPipelineResult result = results.get(results.size() - 1);
-
-            if (result.hasTargets())
-            {
-                PhotonTrackedTarget bestTarget;
-
-                if (comparator != null)
-                {
-                    List<PhotonTrackedTarget> targets = result.getTargets();
-                    Collections.sort(targets, comparator);
-                    bestTarget = targets.get(0);
-                }
-                else
-                {
-                    bestTarget = result.getBestTarget();
-                }
-                bestDetectedObj = new DetectedObject(
-                    result, bestTarget, robotToCamera, getRobotEstimatedPose(bestTarget, robotToCamera));
-            }
-        }
-
-        return bestDetectedObj;
-    }   //getBestDetectedObject
-
-    /**
-     * This method returns the detected AprilTag object.
-     *
-     * @param comparator specifies comparator for sorting the detected objects, can be null if not provided.
-     * @param aprilTagIds specifies the set of AprilTag IDs to look for, null if looking for any AprilTag.
-     * @return detected AprilTag object.
-     */
-    public DetectedObject getDetectedAprilTag(Comparator<? super PhotonTrackedTarget> comparator, int... aprilTagIds)
-    {
-        DetectedObject detectedAprilTag = null;
-        double startTime = TrcTimer.getCurrentTime();
-        List<PhotonPipelineResult> results = getAllUnreadResults();
-        if (performanceMetrics != null) performanceMetrics.logProcessingTime(startTime);
-
-        if (!results.isEmpty())
-        {
-            for (int i = results.size() - 1; detectedAprilTag == null && i >= 0; i--)
-            {
-                PhotonPipelineResult result = results.get(i);
-                if (result.hasTargets())
-                {
-                    double timestamp = result.getTimestampSeconds();
-                    List<PhotonTrackedTarget> targets = result.getTargets();
-                    List<PhotonTrackedTarget> matchedTargets = new ArrayList<>();
-                    tracer.traceDebug(
-                        instanceName, "[%d]: timestamp=%.6f, latency=%.6f, numTargets=%d",
-                        i, timestamp, Timer.getFPGATimestamp() - timestamp, targets.size());
-                    for (int j = 0; j < targets.size(); j++)
+                    int targetId = target.getFiducialId();
+                    // Add the target if its ID matches or no AprilTag IDs are given.
+                    if (aprilTagIds == null || aprilTagIds.length == 0 || matchAprilTagId(targetId, aprilTagIds) != -1)
                     {
-                        PhotonTrackedTarget target = targets.get(j);
-                        int targetId = target.getFiducialId();
-                        // Add target to matched list if ID is matched or no AprilTagIds are provided.
-                        if (aprilTagIds == null || matchAprilTagId(targetId, aprilTagIds) != -1)
-                        {
-                            tracer.traceDebug(
-                                instanceName,
-                                "[Frame:%02d/%02d]: matchedTarget=%02d/%02d (Id=%02d, area=%f)",
-                                i, results.size(), j, targets.size(), targetId, target.getArea());
-                            matchedTargets.add(target);
-                        }
-                    }
-
-                    if (matchedTargets.size() > 0)
-                    {
-                        if (comparator != null)
-                        {
-                            Collections.sort(matchedTargets, comparator);
-                        }
-                        PhotonTrackedTarget bestTarget = matchedTargets.get(0);
-                        detectedAprilTag = new DetectedObject(
-                            result, bestTarget, robotToCamera, getRobotEstimatedPose(bestTarget, robotToCamera));
-                        tracer.traceDebug(instanceName, "DetectedAprilTag=" + detectedAprilTag);
+                        matchedTags.add(
+                            new TargetInfo(
+                                result, target, robotToCamera, getRobotEstimatedPose(target, robotToCamera)));
                     }
                 }
+
+                if (!matchedTags.isEmpty())
+                {
+                    if (comparator != null && matchedTags.size() > 1)
+                    {
+                        matchedTags.sort(comparator);
+                    }
+                    detectedAprilTags = matchedTags;
+                    tracer.traceDebug(instanceName, "DetectedAprilTags=%s", detectedAprilTags);
+                }
             }
         }
 
-        return detectedAprilTag;
-    }   //getDetectedAprilTag
+        return detectedAprilTags;
+    }   //getDetectedAprilTags
+
+    /**
+     * This method returns the best detected AprilTag matching the given IDs: the first one after sorting.
+     *
+     * @param comparator specifies the comparator to sort the AprilTags, null to keep PhotonVision's order.
+     * @param aprilTagIds specifies the AprilTag IDs to look for, none (or null) for any AprilTag.
+     * @return best detected AprilTag, null if none.
+     */
+    public TargetInfo getBestDetectedAprilTag(Comparator<? super TargetInfo> comparator, int... aprilTagIds)
+    {
+        ArrayList<TargetInfo> detectedAprilTags = getDetectedAprilTags(comparator, aprilTagIds);
+        return detectedAprilTags != null? detectedAprilTags.get(0): null;
+    }   //getBestDetectedAprilTag
 
     /**
      * This method finds a matching AprilTag ID in the specified array and returns the found index.
@@ -721,9 +688,9 @@ public class FrcPhotonVision extends PhotonCamera
             Transform2d fieldToRobot2d = new Transform2d(
                 robotPose3d.getTranslation().toTranslation2d(), robotPose3d.getRotation().toRotation2d());
             robotPose = new TrcPose2D(
-                Units.metersToInches(-fieldToRobot2d.getY()),
                 Units.metersToInches(fieldToRobot2d.getX()),
-                -fieldToRobot2d.getRotation().getDegrees());
+                Units.metersToInches(fieldToRobot2d.getY()),
+                fieldToRobot2d.getRotation().getDegrees());
             tracer.traceDebug(instanceName, "EstimatedRobotPose[%d]=%s", target.fiducialId, robotPose);
         }
         else
@@ -783,7 +750,8 @@ public class FrcPhotonVision extends PhotonCamera
     }   //getRobotEstimatedInfo
 
     /**
-     * This method uses the PhotonVision MultiTag Pose Estimator to get an estimated absolute field position of the robot.
+     * This method uses the PhotonVision MultiTag Pose Estimator to get an estimated absolute field position of
+     * the robot.
      *
      * @param robotToCamera specifies the Transform3d position of the camera from the robot center.
      * @return absolute robot field position, can be null if not provided.
@@ -791,16 +759,17 @@ public class FrcPhotonVision extends PhotonCamera
     public TrcPose2D getRobotEstimatedPose(Transform3d robotToCamera)
     {
         RobotEstimatedInfo robotEstimatedInfo = getRobotEstimatedInfo(robotToCamera);
-        return projectTo2d(robotEstimatedInfo.estimatedTransform.getTranslation(),
-                           robotEstimatedInfo.estimatedTransform.getRotation());
+        return robotEstimatedInfo != null?
+            projectTo2d(robotEstimatedInfo.estimatedTransform.getTranslation(),
+                        robotEstimatedInfo.estimatedTransform.getRotation()): null;
     }   //getRobotEstimatedPose
 
     /**
      * This method calculates the robot's field position by subtracting the AprilTag's field position by the AprilTag
      * position from the camera and the camera position on the robot.
      *
-     * @param aprilTagFieldPose specifies the AprilTag's field position.
-     * @param aprilTagTargetPose specifies the AprilTag's position from the camera.
+     * @param aprilTagFieldPose3d specifies the AprilTag's field position.
+     * @param cameraToTarget specifies the AprilTag's position from the camera.
      * @param robotToCamera specifies the camera's position on the robot.
      * @return robot's field position.
      */
@@ -811,8 +780,8 @@ public class FrcPhotonVision extends PhotonCamera
             aprilTagFieldPose3d.transformBy(cameraToTarget.inverse()).transformBy(robotToCamera.inverse()).toPose2d();
 
         return new TrcPose2D(
-            Units.metersToInches(-robotPose2d.getY()), Units.metersToInches(robotPose2d.getX()),
-            -robotPose2d.getRotation().getDegrees());
+            Units.metersToInches(robotPose2d.getX()), Units.metersToInches(robotPose2d.getY()),
+            robotPose2d.getRotation().getDegrees());
     }   //getRobotPoseFromAprilTagFieldPose
 
     /**
@@ -829,12 +798,12 @@ public class FrcPhotonVision extends PhotonCamera
     {
         // TODO: Need to be debugged.
         Transform2d offset = new Transform2d(
-            new Translation2d(Units.inchesToMeters(yOffset), Units.inchesToMeters(-xOffset)),
-            new Rotation2d(Units.degreesToRadians(-angleOffset)));
+            new Translation2d(Units.inchesToMeters(xOffset), Units.inchesToMeters(yOffset)),
+            new Rotation2d(Units.degreesToRadians(angleOffset)));
         Pose2d targetPose2d = aprilTagFieldPose3d.toPose2d().transformBy(offset);
         return new TrcPose2D(
-            Units.metersToInches(-targetPose2d.getY()), Units.metersToInches(targetPose2d.getX()),
-            180.0 - targetPose2d.getRotation().getDegrees());
+            Units.metersToInches(targetPose2d.getX()), Units.metersToInches(targetPose2d.getY()),
+            targetPose2d.getRotation().getDegrees() - 180.0);
     }   //getTargetPoseOffsetFromAprilTag
 
 }   //class FrcPhotonVision

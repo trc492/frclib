@@ -70,8 +70,10 @@ public class FrcDifferentialServoWrist
             String servo1Name, int servo1Channel, boolean servo1Inverted, String servo2Name, int servo2Channel,
             boolean servo2Inverted)
         {
-            this.servo1Params = new FrcServoActuator.Params().setPrimaryServo(servo1Name, servo1Channel, servo1Inverted);
-            this.servo2Params = new FrcServoActuator.Params().setPrimaryServo(servo2Name, servo2Channel, servo2Inverted);
+            this.servo1Params =
+                new FrcServoActuator.Params().setPrimaryServo(servo1Name, servo1Channel, servo1Inverted);
+            this.servo2Params =
+                new FrcServoActuator.Params().setPrimaryServo(servo2Name, servo2Channel, servo2Inverted);
             return this;
         }   //setServos
 
@@ -168,5 +170,5 @@ public class FrcDifferentialServoWrist
     {
         return wrist;
     }   //getWrist
- 
- }   //class FrcDifferentialServoWrist
+
+}   //class FrcDifferentialServoWrist

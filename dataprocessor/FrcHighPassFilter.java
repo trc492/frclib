@@ -25,6 +25,9 @@ package frclib.dataprocessor;
 import edu.wpi.first.math.filter.LinearFilter;
 import trclib.dataprocessor.TrcFilter;
 
+/**
+ * This class implements a high-pass filter using the WPILib LinearFilter.
+ */
 public class FrcHighPassFilter extends TrcFilter
 {
     private final LinearFilter filter;
@@ -33,22 +36,34 @@ public class FrcHighPassFilter extends TrcFilter
      * Constructor: Create an instance of the object.
      *
      * @param instanceName specifies the instance name.
+     * @param timeConstant specifies the time constant of the filter in seconds.
+     * @param dt specifies the time between samples in seconds.
      */
-    protected FrcHighPassFilter(String instanceName, double timeConstant, double dt)
+    public FrcHighPassFilter(String instanceName, double timeConstant, double dt)
     {
         super(instanceName);
         filter = LinearFilter.highPass(timeConstant, dt);
-    }
+    }   //FrcHighPassFilter
 
+    /**
+     * This method returns the filtered data.
+     *
+     * @param data specifies the data value to be filtered.
+     * @return filtered data.
+     */
     @Override
     public double filterData(double data)
     {
         return filter.calculate(data);
-    }
+    }   //filterData
 
+    /**
+     * This method resets the filter.
+     */
     @Override
     public void reset()
     {
         filter.reset();
-    }
-}
+    }   //reset
+
+}   //class FrcHighPassFilter

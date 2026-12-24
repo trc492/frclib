@@ -561,7 +561,7 @@ public class FrcDashboard extends TrcDashboard
     public boolean containsKey(String key)
     {
         return SmartDashboard.containsKey(key);
-    }   //containKey
+    }   //containsKey
 
     /**
      * Refreshes the entry value. If the entry doesn't exist, create it with the corresponding value.
@@ -883,4 +883,4 @@ public class FrcDashboard extends TrcDashboard
         }
     }   //putObject
 
-}   // class FrcDashboard
+}   //class FrcDashboard

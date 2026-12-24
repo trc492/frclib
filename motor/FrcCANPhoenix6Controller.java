@@ -132,7 +132,7 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     public int getErrorCount()
     {
         return errorCount;
-    } //getErrorCount
+    }   //getErrorCount
 
     /**
      * The method returns the last error code. If there is none, null is returned.
@@ -955,7 +955,7 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     public TrcPidController.PidCoefficients getMotorCurrentPidCoefficients()
     {
         throw new UnsupportedOperationException("Controller does not support current control PID coefficients.");
-    }   //geteMotorCurrentPidCoefficients
+    }   //getMotorCurrentPidCoefficients
 
     /**
      * This method sets the FeedForward coefficients of the the specified slot.
@@ -1102,7 +1102,7 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     {
         throw new UnsupportedOperationException(
             "Controller does not support current control FeedForward coefficients.");
-    }   //geteMotorCurrentFFCoefficients
+    }   //getMotorCurrentFFCoefficients
 
     //
     // The following methods override the software simulation in TrcMotor providing direct support in hardware.
@@ -1132,46 +1132,35 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     }   //isVoltageCompensationEnabled
 
     /**
-     * This method enables motion profile support.
+     * This method enables the native motion profile (Motion Magic) for the motor's native position and velocity
+     * control. For a software motion profile with software PID control, see TrcMotor.enableMotionProfile.
      *
-     * @param useSoftwarePid specifies true to use software PID motion profile, false to use native motor motion
-     *        profile.
      * @param velocity specifies cruise velocity in the unit of rps.
      * @param acceleration specifies acceleration in the unit of rot per sec^2.
-     * @param deceleration specifies deceleration in the unit of rot per sec^2 (not applicable).
-     * @param jerk specifies acceleration derivation in the unit of rot per sec^3.
-     * @param tolerance specifies close-loop tolerance in unit of rot (not applicable).
+     * @param jerk specifies acceleration derivation in the unit of rot per sec^3 (0 for a trapezoid profile).
+     * @param tolerance not applicable.
      */
     @Override
-    public void enableMotionProfile(
-        boolean useSoftwarePid, double velocity, double acceleration, double deceleration, double jerk,
-        double tolerance)
+    public void enableNativeMotionProfile(double velocity, double acceleration, double jerk, double tolerance)
     {
-        if (useSoftwarePid)
+        talonFxConfigs.MotionMagic.MotionMagicCruiseVelocity = velocity;
+        talonFxConfigs.MotionMagic.MotionMagicAcceleration = acceleration;
+        talonFxConfigs.MotionMagic.MotionMagicJerk = jerk;
+        if (recordResponseCode("setMotionMagic", motor.getConfigurator().apply(talonFxConfigs.MotionMagic)) ==
+            StatusCode.OK)
         {
-            super.enableMotionProfile(useSoftwarePid, velocity, acceleration, deceleration, jerk, tolerance);
+            useMotionProfile = true;
         }
-        else
-        {
-            talonFxConfigs.MotionMagic.MotionMagicCruiseVelocity = velocity;
-            talonFxConfigs.MotionMagic.MotionMagicAcceleration = acceleration;
-            talonFxConfigs.MotionMagic.MotionMagicJerk = jerk;
-            if (recordResponseCode("setMotionMagic", motor.getConfigurator().apply(talonFxConfigs.MotionMagic)) ==
-                StatusCode.OK)
-            {
-                useMotionProfile = true;
-            }
-        }
-    }   //enableMotionProfile
+    }   //enableNativeMotionProfile
 
     /**
-     * This method disables motion profile support.
+     * This method disables the native motion profile (Motion Magic).
      */
     @Override
-    public void disableMotionProfile()
+    public void disableNativeMotionProfile()
     {
         useMotionProfile = false;
-    }   //disableMotionProfile
+    }   //disableNativeMotionProfile
 
     /**
      * This method sets this motor to follow another motor.

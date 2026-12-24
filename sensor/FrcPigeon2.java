@@ -31,6 +31,11 @@ import edu.wpi.first.util.sendable.SendableRegistry;
 import trclib.sensor.TrcGyro;
 import trclib.timer.TrcTimer;
 
+/**
+ * This class implements the CTRE Pigeon2 as a TrcGyro in the TRC robot frame: X forward, Y left, Z up, rotations
+ * counter-clockwise positive (right-hand rule). The Pigeon2 (with its mount pose configured) uses the same frame, so
+ * X is its roll, Y its pitch and Z its yaw, unchanged.
+ */
 public class FrcPigeon2 extends TrcGyro
 {
     private class GyroInfo implements Sendable
@@ -113,11 +118,11 @@ public class FrcPigeon2 extends TrcGyro
 
         if (dataType == DataType.ROTATION_RATE)
         {
-            value = pigeon.getAngularVelocityYWorld().getValueAsDouble();
+            value = pigeon.getAngularVelocityXWorld().getValueAsDouble();
         }
         else if (dataType == DataType.HEADING)
         {
-            value = pigeon.getPitch().getValueAsDouble();
+            value = pigeon.getRoll().getValueAsDouble();
         }
         SensorData<Double> data = new SensorData<>(TrcTimer.getCurrentTime(), value);
 
@@ -137,11 +142,11 @@ public class FrcPigeon2 extends TrcGyro
         if (dataType == DataType.ROTATION_RATE)
         {
             // Pigeon's coordinate system is NWU, so its X axis is our Y axis.
-            value = pigeon.getAngularVelocityXWorld().getValueAsDouble();
+            value = pigeon.getAngularVelocityYWorld().getValueAsDouble();
         }
         else if (dataType == DataType.HEADING)
         {
-            value = pigeon.getRoll().getValueAsDouble();
+            value = pigeon.getPitch().getValueAsDouble();
         }
         SensorData<Double> data = new SensorData<>(TrcTimer.getCurrentTime(), value);
 
@@ -164,7 +169,7 @@ public class FrcPigeon2 extends TrcGyro
         }
         else if (dataType == DataType.HEADING)
         {
-            value = -pigeon.getYaw().getValueAsDouble();
+            value = pigeon.getYaw().getValueAsDouble();
         }
         SensorData<Double> data = new SensorData<>(TrcTimer.getCurrentTime(), value);
 
@@ -212,7 +217,7 @@ public class FrcPigeon2 extends TrcGyro
     public SensorData<Double> getXRotationRate()
     {
         return new SensorData<>(
-            TrcTimer.getCurrentTime(), xSign*pigeon.getAngularVelocityYDevice().getValueAsDouble());
+            TrcTimer.getCurrentTime(), xSign*pigeon.getAngularVelocityXDevice().getValueAsDouble());
     }   //getXRotationRate
 
     /**
@@ -223,7 +228,7 @@ public class FrcPigeon2 extends TrcGyro
     public SensorData<Double> getYRotationRate()
     {
         return new SensorData<>(
-            TrcTimer.getCurrentTime(), ySign*pigeon.getAngularVelocityXDevice().getValueAsDouble());
+            TrcTimer.getCurrentTime(), ySign*pigeon.getAngularVelocityYDevice().getValueAsDouble());
     }   //getYRotationRate
 
     /**
@@ -246,7 +251,7 @@ public class FrcPigeon2 extends TrcGyro
      */
     public SensorData<Double> getXHeading()
     {
-        return new SensorData<>(TrcTimer.getCurrentTime(), xSign*pigeon.getPitch().getValueAsDouble());
+        return new SensorData<>(TrcTimer.getCurrentTime(), xSign*pigeon.getRoll().getValueAsDouble());
     }   //getXHeading
 
     /**
@@ -258,7 +263,7 @@ public class FrcPigeon2 extends TrcGyro
      */
     public SensorData<Double> getYHeading()
     {
-        return new SensorData<>(TrcTimer.getCurrentTime(), ySign*pigeon.getRoll().getValueAsDouble());
+        return new SensorData<>(TrcTimer.getCurrentTime(), ySign*pigeon.getPitch().getValueAsDouble());
     }   //getYHeading
 
     /**

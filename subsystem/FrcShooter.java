@@ -39,10 +39,8 @@ public class FrcShooter
      */
     public static class Params
     {
-        private FrcMotorActuator.Params shooterMotor1Params = null;
-        private boolean shooterMotor1HasVelTrigger = false;
-        private FrcMotorActuator.Params shooterMotor2Params = null;
-        private boolean shooterMotor2HasVelTrigger = false;
+        private FrcMotorActuator.Params shootMotor1Params = null;
+        private FrcMotorActuator.Params shootMotor2Params = null;
 
         private FrcMotorActuator.Params tiltMotorParams = null;
         private TrcShooter.PanTiltParams tiltParams = null;
@@ -58,10 +56,8 @@ public class FrcShooter
         @Override
         public String toString()
         {
-            return "shooterMotor1Params=" + shooterMotor1Params +
-                   ",shooterMotor1HasVelTrigger=" + shooterMotor1HasVelTrigger +
-                   "\nshooterMotor2Params=" + shooterMotor2Params +
-                   ",shooterMotor2HasVelTrigger=" + shooterMotor2HasVelTrigger +
+            return "shootMotor1Params=" + shootMotor1Params +
+                   "\nshootMotor2Params=" + shootMotor2Params +
                    "\ntiltMotorParams=" + tiltMotorParams +
                    ",tiltParams=" + tiltParams +
                    "\npanMotorParams=" + panMotorParams +
@@ -69,7 +65,7 @@ public class FrcShooter
         }   //toString
 
         /**
-         * This method sets the parameters of the shooter motor 1.
+         * This method sets the parameters of the shoot motor 1.
          *
          * @param motorName specifies the name of the motor.
          * @param motorType specifies the motor type.
@@ -79,24 +75,21 @@ public class FrcShooter
          * @param motorId specifies the ID for the motor (CAN ID for CAN motor, PWM channel for PWM motor).
          * @param canBusName specifies the CAN Bus name the motor is connected to, set to null for default.
          * @param sparkMaxParams specifies extra parameters for SparkMax motor, null if motor type is not SparkMax.
-         * @param hasVelocityTrigger specifies true to create velocity trigger, false otherwise.
          * @return this object for chaining.
          */
-        public Params setShooterMotor1(
+        public Params setShootMotor1(
             String motorName, MotorType motorType, boolean motorInverted, boolean voltageCompEnabled,
-            Boolean brakeModeEnabled, int motorId, String canBusName, SparkMaxMotorParams sparkMaxParams,
-            boolean hasVelocityTrigger)
+            boolean brakeModeEnabled, int motorId, String canBusName, SparkMaxMotorParams sparkMaxParams)
         {
-            this.shooterMotor1Params = new FrcMotorActuator.Params()
+            this.shootMotor1Params = new FrcMotorActuator.Params()
                 .setPrimaryMotor(
                     motorName, motorType, motorInverted, voltageCompEnabled, brakeModeEnabled, motorId, canBusName,
                     sparkMaxParams);
-            this.shooterMotor1HasVelTrigger = hasVelocityTrigger;
             return this;
-        }   //setShooterMotor1
+        }   //setShootMotor1
 
         /**
-         * This method sets the parameters of the shooter motor 2.
+         * This method sets the parameters of the shoot motor 2.
          *
          * @param motorName specifies the name of the motor.
          * @param motorType specifies the motor type.
@@ -106,39 +99,36 @@ public class FrcShooter
          * @param motorId specifies the ID for the motor (CAN ID for CAN motor, PWM channel for PWM motor).
          * @param canBusName specifies the CAN Bus name the motor is connected to, set to null for default.
          * @param sparkMaxParams specifies extra parameters for SparkMax motor, null if motor type is not SparkMax.
-         * @param hasVelocityTrigger specifies true to create velocity trigger, false otherwise.
-         *        Not applicable if isFollower is true.
          * @param isFollower specifies true if motor2 is a follower of motor1, false otherwise.
          * @return this object for chaining.
          */
-        public Params setShooterMotor2(
+        public Params setShootMotor2(
             String motorName, MotorType motorType, boolean motorInverted, boolean voltageCompEnabled,
-            Boolean brakeModeEnabled, int motorId, String canBusName, SparkMaxMotorParams sparkMaxParams,
-            boolean hasVelocityTrigger, boolean isFollower)
+            boolean brakeModeEnabled, int motorId, String canBusName, SparkMaxMotorParams sparkMaxParams,
+            boolean isFollower)
         {
-            if (shooterMotor1Params == null)
+            if (shootMotor1Params == null)
             {
                 throw new IllegalStateException("Need to set motor1 parameters first.");
             }
 
             if (isFollower)
             {
-                shooterMotor1Params.addFollowerMotor(
+                shootMotor1Params.addFollowerMotor(
                     motorName, motorType, motorInverted, voltageCompEnabled, brakeModeEnabled, motorId, canBusName,
                     sparkMaxParams);
-                this.shooterMotor2Params = null;
+                this.shootMotor2Params = null;
             }
             else
             {
-                this.shooterMotor2Params = new FrcMotorActuator.Params()
+                this.shootMotor2Params = new FrcMotorActuator.Params()
                     .setPrimaryMotor(
                         motorName, motorType, motorInverted, voltageCompEnabled, brakeModeEnabled, motorId, canBusName,
                         sparkMaxParams);
-                this.shooterMotor2HasVelTrigger = hasVelocityTrigger;
             }
 
             return this;
-        }   //setShooterMotor2
+        }   //setShootMotor2
 
         /**
          * This method sets the parameters of tilt if there is one.
@@ -156,7 +146,7 @@ public class FrcShooter
          */
         public Params setTiltMotor(
             String motorName, MotorType motorType, boolean motorInverted, boolean voltageCompEnabled,
-            Boolean brakeModeEnabled, int motorId, String canBusName, SparkMaxMotorParams sparkMaxParams,
+            boolean brakeModeEnabled, int motorId, String canBusName, SparkMaxMotorParams sparkMaxParams,
             TrcShooter.PanTiltParams tiltParams)
         {
             this.tiltMotorParams = new FrcMotorActuator.Params()
@@ -166,6 +156,34 @@ public class FrcShooter
             this.tiltParams = tiltParams;
             return this;
         }   //setTiltMotor
+
+        /**
+         * This method adds the parameters of a tilt follower motor.
+         *
+         * @param motorName specifies the name of the motor.
+         * @param motorType specifies the motor type.
+         * @param motorInverted specifies true to invert the motor direction, false otherwise.
+         * @param voltageCompEnabled specifies true to enable voltage compensation, false otherwise.
+         * @param brakeModeEnabled specifies true to enable brake mode, false for coast mode.
+         * @param motorId specifies the ID for the motor (CAN ID for CAN motor, PWM channel for PWM motor).
+         * @param canBusName specifies the CAN Bus name the motor is connected to, set to null for default.
+         * @param sparkMaxParams specifies extra parameters for SparkMax motor, null if motor type is not SparkMax.
+         * @return this object for chaining.
+         */
+        public Params addTiltFollower(
+            String motorName, MotorType motorType, boolean motorInverted, boolean voltageCompEnabled,
+            boolean brakeModeEnabled, int motorId, String canBusName, SparkMaxMotorParams sparkMaxParams)
+        {
+            if (tiltMotorParams == null)
+            {
+                throw new IllegalStateException("Must call setTiltMotor first.");
+            }
+
+            tiltMotorParams.addFollowerMotor(
+                motorName, motorType, motorInverted, voltageCompEnabled, brakeModeEnabled, motorId, canBusName,
+                sparkMaxParams);
+            return this;
+        }   //addTiltFollower
 
         /**
          * This method sets the position presets for the Tilt Motor.
@@ -201,7 +219,7 @@ public class FrcShooter
          */
         public Params setPanMotor(
             String motorName, MotorType motorType, boolean motorInverted, boolean voltageCompEnabled,
-            Boolean brakeModeEnabled, int motorId, String canBusName, SparkMaxMotorParams sparkMaxParams,
+            boolean brakeModeEnabled, int motorId, String canBusName, SparkMaxMotorParams sparkMaxParams,
             TrcShooter.PanTiltParams panParams)
         {
             this.panMotorParams = new FrcMotorActuator.Params()
@@ -211,6 +229,34 @@ public class FrcShooter
             this.panParams = panParams;
             return this;
         }   //setPanMotor
+
+        /**
+         * This method adds the parameters of a pan follower motor.
+         *
+         * @param motorName specifies the name of the motor.
+         * @param motorType specifies the motor type.
+         * @param motorInverted specifies true to invert the motor direction, false otherwise.
+         * @param voltageCompEnabled specifies true to enable voltage compensation, false otherwise.
+         * @param brakeModeEnabled specifies true to enable brake mode, false for coast mode.
+         * @param motorId specifies the ID for the motor (CAN ID for CAN motor, PWM channel for PWM motor).
+         * @param canBusName specifies the CAN Bus name the motor is connected to, set to null for default.
+         * @param sparkMaxParams specifies extra parameters for SparkMax motor, null if motor type is not SparkMax.
+         * @return this object for chaining.
+         */
+        public Params addPanFollower(
+            String motorName, MotorType motorType, boolean motorInverted, boolean voltageCompEnabled,
+            boolean brakeModeEnabled, int motorId, String canBusName, SparkMaxMotorParams sparkMaxParams)
+        {
+            if (panMotorParams == null)
+            {
+                throw new IllegalStateException("Must call setPanMotor first.");
+            }
+
+            panMotorParams.addFollowerMotor(
+                motorName, motorType, motorInverted, voltageCompEnabled, brakeModeEnabled, motorId, canBusName,
+                sparkMaxParams);
+            return this;
+        }   //addPanFollower
 
         /**
          * This method sets the position presets for the Pan Motor.
@@ -242,17 +288,17 @@ public class FrcShooter
      */
     public FrcShooter(String instanceName, Params params)
     {
-        if (params.shooterMotor1Params == null || params.shooterMotor1Params.primaryMotor == null)
+        if (params.shootMotor1Params == null || params.shootMotor1Params.primaryMotor == null)
         {
             throw new IllegalArgumentException("Shooter must have the primary motor.");
         }
 
-        TrcMotor shooterMotor1 = new FrcMotorActuator(params.shooterMotor1Params).getMotor();
+        TrcMotor shootMotor1 = new FrcMotorActuator(params.shootMotor1Params).getMotor();
 
-        TrcMotor shooterMotor2 = null;
-        if (params.shooterMotor2Params != null && params.shooterMotor2Params.primaryMotor != null)
+        TrcMotor shootMotor2 = null;
+        if (params.shootMotor2Params != null && params.shootMotor2Params.primaryMotor != null)
         {
-            shooterMotor2 = new FrcMotorActuator(params.shooterMotor2Params).getMotor();
+            shootMotor2 = new FrcMotorActuator(params.shootMotor2Params).getMotor();
         }
 
         TrcMotor tiltMotor =
@@ -261,8 +307,7 @@ public class FrcShooter
             params.panMotorParams != null? new FrcMotorActuator(params.panMotorParams).getMotor(): null;
 
         shooter = new TrcShooter(
-            instanceName, shooterMotor1, params.shooterMotor1HasVelTrigger, shooterMotor2,
-            params.shooterMotor2HasVelTrigger, tiltMotor, params.tiltParams, panMotor, params.panParams);
+            instanceName, shootMotor1, shootMotor2, tiltMotor, params.tiltParams, panMotor, params.panParams);
     }   //FrcShooter
 
     /**

@@ -137,7 +137,7 @@ public class FrcCANSparkMax extends TrcMotor
     public int getErrorCount()
     {
         return errorCount;
-    } //getErrorCount
+    }   //getErrorCount
 
     /**
      * The method returns the last error code. If there is none, null is returned.
@@ -466,7 +466,7 @@ public class FrcCANSparkMax extends TrcMotor
     public boolean isMotorRevLimitSwitchActive()
     {
         return motor.getReverseLimitSwitch().isPressed();
-    }   //isMotorRevLimitSwitchClosed
+    }   //isMotorRevLimitSwitchActive
 
     /**
      * This method returns the state of the forward limit switch.
@@ -844,7 +844,7 @@ public class FrcCANSparkMax extends TrcMotor
     public TrcPidController.PidCoefficients getMotorCurrentPidCoefficients()
     {
         return getPidCoefficients(PIDSLOT_CURRENT);
-    }   //geteMotorCurrentPidCoefficients
+    }   //getMotorCurrentPidCoefficients
 
     /**
      * This method sets the FeedForward coefficients of the motor controller's velocity PID controller.
@@ -936,7 +936,7 @@ public class FrcCANSparkMax extends TrcMotor
         recordResponseCode(
             "setVoltageCompensation",
             motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
-}   //setVoltageCompensationEnabled
+    }   //setVoltageCompensationEnabled
 
     /**
      * This method checks if voltage compensation is enabled.
@@ -950,48 +950,37 @@ public class FrcCANSparkMax extends TrcMotor
     }   //isVoltageCompensationEnabled
 
     /**
-     * This method enables motion profile support.
+     * This method enables the native motion profile (MAXMotion) for the motor's native position and velocity
+     * control. For a software motion profile with software PID control, see TrcMotor.enableMotionProfile.
      *
-     * @param useSoftwarePid specifies true to use software PID motion profile, false to use native motor motion
-     *        profile.
      * @param velocity specifies cruise velocity in the unit of rps.
      * @param acceleration specifies acceleration in the unit of rot per sec^2.
-     * @param deceleration specifies deceleration in the unit of rot per sec^2 (not applicable).
-     * @param jerk specifies acceleration derivation in the unit of rot per sec^3 (not applicable).
-     * @param tolerance specifies close-loop tolerance in unit of rot.
+     * @param jerk not applicable.
+     * @param tolerance specifies the allowed profile error in the unit of rot.
      */
     @Override
-    public void enableMotionProfile(
-        boolean useSoftwarePid, double velocity, double acceleration, double deceleration, double jerk,
-        double tolerance)
+    public void enableNativeMotionProfile(double velocity, double acceleration, double jerk, double tolerance)
     {
-        if (useSoftwarePid)
+        config.closedLoop.maxMotion.cruiseVelocity(velocity, PIDSLOT_POSITION)
+                                .maxAcceleration(acceleration, PIDSLOT_POSITION)
+                                .allowedProfileError(tolerance);
+        if (recordResponseCode(
+                "setMotionProfile",
+                motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters)) ==
+            REVLibError.kOk)
         {
-            super.enableMotionProfile(useSoftwarePid, velocity, acceleration, deceleration, jerk, tolerance);
+            useMotionProfile = true;
         }
-        else
-        {
-            config.closedLoop.maxMotion.cruiseVelocity(velocity, PIDSLOT_POSITION)
-                                    .maxAcceleration(acceleration, PIDSLOT_POSITION)
-                                    .allowedProfileError(tolerance);
-            if (recordResponseCode(
-                    "setMotionProfile",
-                    motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters)) ==
-                REVLibError.kOk)
-            {
-                useMotionProfile = true;
-            }
-        }
-    }   //enableMotionProfile
+    }   //enableNativeMotionProfile
 
     /**
-     * This method disables motion profile support.
+     * This method disables the native motion profile (MAXMotion).
      */
     @Override
-    public void disableMotionProfile()
+    public void disableNativeMotionProfile()
     {
         useMotionProfile = false;
-    }   //disableMotionProfile
+    }   //disableNativeMotionProfile
 
     /**
      * This method sets this motor to follow another motor.

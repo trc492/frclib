@@ -86,6 +86,6 @@ public class FrcAnalogEncoder
     private double getNormalizedValue()
     {
         return analogInput.getProcessedData(0, DataType.NORMALIZED_DATA).value;
-    }   //getNormalizedData
+    }   //getNormalizedValue
 
 }   //class FrcAnalogEncoder

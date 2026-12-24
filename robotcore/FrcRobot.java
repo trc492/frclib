@@ -37,6 +37,7 @@ import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import frclib.driverio.FrcDashboard;
 import trclib.motor.TrcMotor;
 import trclib.robotcore.TrcBuildInfo;
+import trclib.robotcore.TrcDataLog;
 import trclib.robotcore.TrcDbgTrace;
 import trclib.robotcore.TrcEvent;
 import trclib.robotcore.TrcLoopProfiler;
@@ -129,6 +130,10 @@ public abstract class FrcRobot extends RobotBase
         {
             throw new RuntimeException("FrcRobotBase has already been instantiated.");
         }
+        // All trclib times (TrcTimer, trace and data logs, timestamps) run on the FPGA clock, the time base of WPILib
+        // and vendor timestamps (e.g. PhotonLib results). Set it before any timer is set: changing it moves all times.
+        TrcTimer.setPlatformTimeSource(() -> RobotController.getFPGATime()*1000L);
+        TrcRobot.setBatteryVoltageSupplier(RobotController::getBatteryVoltage);
         //
         // Must be done before instantiating TrcDbgTrace.
         //
@@ -137,7 +142,7 @@ public abstract class FrcRobot extends RobotBase
         this.robotName = robotName;
         instance = this;
         dashboard.clearDisplay();
-    }   //FrcRobotBase
+    }   //FrcRobot
 
     /**
      * This method returns the saved instance. This is a static method. So other class can get to this class instance
@@ -440,7 +445,8 @@ public abstract class FrcRobot extends RobotBase
                     //
                     // Detected mode transition.
                     //
-                    globalTracer.traceInfo(moduleName, "*** Transitioning from " + prevMode + " to " + currMode + " ***");
+                    globalTracer.traceInfo(
+                        moduleName, "*** Transitioning from " + prevMode + " to " + currMode + " ***");
 
                     if (prevMode != RunMode.INVALID_MODE)
                     {
@@ -491,6 +497,13 @@ public abstract class FrcRobot extends RobotBase
                     TrcTimer.recordModeStartTime();
                     if (currMode != RunMode.INVALID_MODE)
                     {
+                        if (currMode != RunMode.DISABLED_MODE)
+                        {
+                            // Mark the mode start (e.g. the match start in Autonomous) for the trace log and data log
+                            // names. The logs are usually opened earlier, in Disabled mode.
+                            TrcDbgTrace.markModeStart();
+                            TrcDataLog.markModeStart();
+                        }
                         //
                         // Run robotStartMode for the current mode.
                         //
@@ -684,6 +697,19 @@ public abstract class FrcRobot extends RobotBase
         {
             DriverStation.removeRefreshedDataEventHandle(event);
             modeThread.close();
+            // The robot code normally closes the logs at a mode change. Close any log still open when the loop ends
+            // (e.g. after an exception) so its last buffered data is written.
+            if (TrcDbgTrace.isTraceLogOpened())
+            {
+                globalTracer.traceWarn(moduleName, "Trace log still open at exit, closing it.");
+                TrcDbgTrace.closeTraceLog(null);
+            }
+
+            if (TrcDataLog.isOpen())
+            {
+                globalTracer.traceWarn(moduleName, "Data log still open at exit, closing it.");
+                TrcDataLog.close(null);
+            }
         }
     }   //startCompetition
 
@@ -738,4 +764,4 @@ public abstract class FrcRobot extends RobotBase
         return hostName;
     }   //getHostName
 
-}   //class FrcRobotBase
+}   //class FrcRobot

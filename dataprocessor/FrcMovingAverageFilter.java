@@ -25,6 +25,9 @@ package frclib.dataprocessor;
 import edu.wpi.first.math.filter.LinearFilter;
 import trclib.dataprocessor.TrcFilter;
 
+/**
+ * This class implements a moving average filter using the WPILib LinearFilter.
+ */
 public class FrcMovingAverageFilter extends TrcFilter
 {
     private final LinearFilter filter;
@@ -33,22 +36,33 @@ public class FrcMovingAverageFilter extends TrcFilter
      * Constructor: Create an instance of the object.
      *
      * @param instanceName specifies the instance name.
+     * @param numPoints specifies the number of samples to average.
      */
-    protected FrcMovingAverageFilter(String instanceName, int numPoints)
+    public FrcMovingAverageFilter(String instanceName, int numPoints)
     {
         super(instanceName);
         filter = LinearFilter.movingAverage(numPoints);
-    }
+    }   //FrcMovingAverageFilter
 
+    /**
+     * This method returns the filtered data.
+     *
+     * @param data specifies the data value to be filtered.
+     * @return filtered data.
+     */
     @Override
     public double filterData(double data)
     {
         return filter.calculate(data);
-    }
+    }   //filterData
 
+    /**
+     * This method resets the filter.
+     */
     @Override
     public void reset()
     {
         filter.reset();
-    }
-}
+    }   //reset
+
+}   //class FrcMovingAverageFilter

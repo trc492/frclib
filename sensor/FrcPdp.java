@@ -187,7 +187,7 @@ public class FrcPdp extends PowerDistribution
                 }
             }
         }
-    }   //registerEnergyUsed
+    }   //registerEnergyUsedForAllUnregisteredChannels
 
     /**
      * This method unregisters a PDP channel for monitoring its energy used.

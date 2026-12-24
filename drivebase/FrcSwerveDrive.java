@@ -101,7 +101,7 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
         Rotation2d initialGyro = getGyroRotation();
         this.odometry = new SwerveDriveOdometry(kinematics, initialGyro, initialPositions, currentPose);
         updateCache();
-    }   //FrcSwerveDriveBase
+    }   //FrcSwerveDrive
 
     /**
      * This method creates a robot pose estimator.
@@ -437,14 +437,15 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
             turnPower = TrcUtil.clipRange(turnPower);
 
             // Scale powers to speed in m/s and convert TrcLib → WPILib convention
-            double xSpeedMps = yPower * maxDriveSpeed;
-            double ySpeedMps = -xPower * maxDriveSpeed;
-            double omegaRadPerSec = -turnPower * maxTurnSpeed;
+            // TRC robot frame matches WPILib ChassisSpeeds: x forward, y left, turn CCW positive.
+            double xSpeedMps = xPower * maxDriveSpeed;
+            double ySpeedMps = yPower * maxDriveSpeed;
+            double omegaRadPerSec = turnPower * maxTurnSpeed;
             // Build ChassisSpeeds
             ChassisSpeeds targetSpeeds;
             if (fieldRelative)
             {
-                Rotation2d fieldHeading = Rotation2d.fromDegrees(-gyroAngle);
+                Rotation2d fieldHeading = Rotation2d.fromDegrees(gyroAngle);
                 targetSpeeds = ChassisSpeeds.fromFieldRelativeSpeeds(
                     xSpeedMps, ySpeedMps, omegaRadPerSec, fieldHeading);
             }
@@ -521,8 +522,8 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
      */
     private Rotation2d getGyroRotation()
     {
-        return Rotation2d.fromDegrees(gyro != null? -gyro.getZHeading().value: 0.0);
-    }   //geetGyroRotation
+        return Rotation2d.fromDegrees(gyro != null? gyro.getZHeading().value: 0.0);
+    }   //getGyroRotation
 
     /**
      * This method returns the current swerve modules positions.
@@ -552,7 +553,7 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
     @Override
     public void updateCache()
     {
-        double gyroYawDeg = gyro != null? -gyro.getZHeading().value: 0.0;
+        double gyroYawDeg = gyro != null? gyro.getZHeading().value: 0.0;
         Rotation2d gyroRot = Rotation2d.fromDegrees(gyroYawDeg);
         SwerveModulePosition[] positions = getModulePositions();
 
@@ -576,9 +577,9 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
             currentPose = odometry.update(gyroRot, positions);
         }
 
-        trcPose.x = -Units.metersToInches(currentPose.getY());
-        trcPose.y = Units.metersToInches(currentPose.getX());
-        trcPose.angle = -currentPose.getRotation().getDegrees();
+        trcPose.x = Units.metersToInches(currentPose.getX());
+        trcPose.y = Units.metersToInches(currentPose.getY());
+        trcPose.angle = currentPose.getRotation().getDegrees();
         tracer.traceDebug(moduleName, "Odometry: " + trcPose + ", gyro=" + gyroYawDeg);
     }   //updateCache
 
@@ -611,7 +612,7 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
     public void setPosition(TrcPose2D pose)
     {
         Pose2d pose2d = new Pose2d(
-            Units.inchesToMeters(pose.y), Units.inchesToMeters(-pose.x), Rotation2d.fromDegrees(-pose.angle));
+            Units.inchesToMeters(pose.x), Units.inchesToMeters(pose.y), Rotation2d.fromDegrees(pose.angle));
         SwerveModulePosition[] pos = getModulePositions();
         Rotation2d gyroRot = getGyroRotation();
 
@@ -644,11 +645,11 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
         }
 
         ChassisSpeeds speeds = kinematics.toChassisSpeeds(currentStates);
-        double xVel = Units.metersToInches(-speeds.vyMetersPerSecond);
-        double yVel = Units.metersToInches(speeds.vxMetersPerSecond);
-        double turnVel = Math.toDegrees(-speeds.omegaRadiansPerSecond);
+        double xVel = Units.metersToInches(speeds.vxMetersPerSecond);
+        double yVel = Units.metersToInches(speeds.vyMetersPerSecond);
+        double turnVel = Math.toDegrees(speeds.omegaRadiansPerSecond);
 
         return new TrcPose2D(xVel, yVel, turnVel);
     }   //getVelocity
 
-}   //class FrcSwerveDriveBase
+}   //class FrcSwerveDrive

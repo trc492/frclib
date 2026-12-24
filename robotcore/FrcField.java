@@ -77,9 +77,9 @@ public class FrcField
             Translation2d translation2d = aprilTagPose3d.getTranslation().toTranslation2d();
             Rotation2d rotation2d = aprilTagPose3d.getRotation().toRotation2d();
             aprilTagFieldPose = new TrcPose2D(
-                -Units.metersToInches(translation2d.getY()),
                 Units.metersToInches(translation2d.getX()),
-                -rotation2d.getDegrees());
+                Units.metersToInches(translation2d.getY()),
+                rotation2d.getDegrees());
         }
 
         return aprilTagFieldPose;

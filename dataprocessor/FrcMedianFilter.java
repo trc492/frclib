@@ -25,6 +25,9 @@ package frclib.dataprocessor;
 import edu.wpi.first.math.filter.MedianFilter;
 import trclib.dataprocessor.TrcFilter;
 
+/**
+ * This class implements a moving-window median filter using the WPILib MedianFilter.
+ */
 public class FrcMedianFilter extends TrcFilter
 {
     private final MedianFilter filter;
@@ -33,22 +36,33 @@ public class FrcMedianFilter extends TrcFilter
      * Constructor: Create an instance of the object.
      *
      * @param instanceName specifies the instance name.
+     * @param numSamples specifies the number of samples in the moving window.
      */
     public FrcMedianFilter(String instanceName, int numSamples)
     {
         super(instanceName);
         filter = new MedianFilter(numSamples);
-    }
+    }   //FrcMedianFilter
 
+    /**
+     * This method returns the filtered data.
+     *
+     * @param data specifies the data value to be filtered.
+     * @return filtered data.
+     */
     @Override
     public double filterData(double data)
     {
         return filter.calculate(data);
-    }
+    }   //filterData
 
+    /**
+     * This method resets the filter.
+     */
     @Override
     public void reset()
     {
         filter.reset();
-    }
-}
+    }   //reset
+
+}   //class FrcMedianFilter

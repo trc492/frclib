@@ -96,6 +96,7 @@ public class FrcXboxController extends TrcGameController
     private ButtonEventHandler buttonEventHandler = null;
     private int leftXSign = 1, leftYSign = 1;
     private int rightXSign = 1, rightYSign = 1;
+    private int triggerSign = 1;
 
     /**
      * Constructor: Create an instance of the object.
@@ -179,6 +180,16 @@ public class FrcXboxController extends TrcGameController
         rightXSign = xInverted? -1: 1;
         rightYSign = yInverted? -1: 1;
     }   //setRightStickInverted
+
+    /**
+     * This method inverts the combined trigger value (right trigger minus left trigger).
+     *
+     * @param inverted specifies true if inverting the trigger value, false otherwise.
+     */
+    public void setTriggerInverted(boolean inverted)
+    {
+        triggerSign = inverted? -1: 1;
+    }   //setTriggerInverted
 
     /**
      * This method returns the x-axis value of the left stick using the cubic polynomial curve.
@@ -387,7 +398,8 @@ public class FrcXboxController extends TrcGameController
      */
     public double getTrigger(double cubicCoefficient)
     {
-        return adjustAnalogControl(gamepad.getRightTriggerAxis() - gamepad.getLeftTriggerAxis(), cubicCoefficient);
+        return adjustAnalogControl(
+            triggerSign*(gamepad.getRightTriggerAxis() - gamepad.getLeftTriggerAxis()), cubicCoefficient);
     }   //getTrigger
 
     /**
@@ -399,7 +411,7 @@ public class FrcXboxController extends TrcGameController
      */
     public double getTrigger(boolean doExp)
     {
-        return adjustAnalogControl(gamepad.getRightTriggerAxis() - gamepad.getLeftTriggerAxis(), doExp);
+        return adjustAnalogControl(triggerSign*(gamepad.getRightTriggerAxis() - gamepad.getLeftTriggerAxis()), doExp);
     }   //getTrigger
 
     /**
@@ -447,29 +459,30 @@ public class FrcXboxController extends TrcGameController
      * @param driveMode specifies the drive mode which determines the control mappings.
      * @param doExp specifies true if the value should be raised exponentially, false otherwise. If the value is
      *        raised exponentially, it gives you more precise control on the low end values.
-     * @param drivePowerScale specifies the scaling factor for drive power.
-     * @param turnPowerScale specifies the scaling factor for turn power.
-     * @param force specifies true to force reading drive inputs regardless of previous inputs.
-     * @return an array of 3 values for x, y and rotation power.
+     * <p>The controls are used as they read, with no sign changes: the caller sets up the controller (axis inversion)
+     * so that they read in the robot frame. The Xbox sticks read right and down positive, so:
+     * setLeftStickInverted(true, true), setRightStickInverted(true, true) and setTriggerInverted(true). Then stick up
+     * drives forward, stick left drives left, and the left trigger (or the rotation stick to the left) turns left.</p>
+     *
+     * @return an array of 3 values for x (forward), y (left) and rotation (counter-clockwise) power in the robot
+     *         frame, unscaled (the caller applies any power scaling, e.g. slow drive).
      */
-    private double[] prevDriveInputs = null;
-    public double[] getDriveInputs(
-        DriveMode driveMode, boolean doExp, double drivePowerScale, double turnPowerScale, boolean force)
+    public double[] getDriveInputs(DriveMode driveMode, boolean doExp)
     {
         double x = 0.0, y = 0.0, rot = 0.0;
 
         switch (driveMode)
         {
             case Holonomic:
-                x = getRightStickX(doExp);
-                y = getLeftStickY(doExp);
+                x = getLeftStickY(doExp);
+                y = getRightStickX(doExp);
                 rot = getTrigger(doExp);
                 tracer.traceDebug(instanceName, driveMode + ":x=" + x + ",y=" + y + ",rot=" + rot);
                 break;
 
             case Arcade:
-                x = getLeftStickX(doExp);
-                y = getLeftStickY(doExp);
+                x = getLeftStickY(doExp);
+                y = getLeftStickX(doExp);
                 rot = getRightStickX(doExp);
                 tracer.traceDebug(instanceName, driveMode + ":x=" + x + ",y=" + y + ",rot=" + rot);
                 break;
@@ -477,9 +490,9 @@ public class FrcXboxController extends TrcGameController
             case Tank:
                 double leftPower = getLeftStickY(doExp);
                 double rightPower = getRightStickY(doExp);
-                x = 0.0;
-                y = (leftPower + rightPower)/2.0;
-                rot = (leftPower - rightPower)/2.0;
+                x = (leftPower + rightPower)/2.0;
+                y = 0.0;
+                rot = (rightPower - leftPower)/2.0;
                 tracer.traceDebug(instanceName, driveMode + ":left=" + leftPower + ",right=" + rightPower);
                 break;
         }
@@ -490,53 +503,8 @@ public class FrcXboxController extends TrcGameController
             x /= mag;
             y /= mag;
         }
-        x *= drivePowerScale;
-        y *= drivePowerScale;
-        rot *= turnPowerScale;
 
-        double[] driveInputs = force ||
-                               prevDriveInputs == null ||
-                               x != prevDriveInputs[0] ||
-                               y != prevDriveInputs[1] ||
-                               rot != prevDriveInputs[2] ? new double[] {x, y, rot} : null;
-        if (driveInputs != null)
-        {
-            // Current drive inputs have changed.
-            prevDriveInputs = driveInputs;
-        }
-
-        return driveInputs;
-    }   //getDriveInput
-
-    /**
-     * This method reads various joystick/gamepad control values and returns the drive powers for all three degrees
-     * of robot movement.
-     *
-     * @param driveMode specifies the drive mode which determines the control mappings.
-     * @param doExp specifies true if the value should be raised exponentially, false otherwise. If the value is
-     *        raised exponentially, it gives you more precise control on the low end values.
-     * @param drivePowerScale specifies the scaling factor for drive power.
-     * @param turnPowerScale specifies the scaling factor for turn power.
-     * @return an array of 3 values for x, y and rotation power.
-     */
-    public double[] getDriveInputs(
-        DriveMode driveMode, boolean doExp, double drivePowerScale, double turnPowerScale)
-    {
-        return getDriveInputs(driveMode, doExp, drivePowerScale, turnPowerScale, false);
-    }   //getDriveInputs
-
-    /**
-     * This method reads various joystick/gamepad control values and returns the drive powers for all three degrees
-     * of robot movement.
-     *
-     * @param driveMode specifies the drive mode which determines the control mappings.
-     * @param doExp specifies true if the value should be raised exponentially, false otherwise. If the value is
-     *        raised exponentially, it gives you more precise control on the low end values.
-     * @return an array of 3 values for x, y and rotation power.
-     */
-    public double[] getDriveInputs(DriveMode driveMode, boolean doExp)
-    {
-        return getDriveInputs(driveMode, doExp, 1.0, 1.0, false);
+        return new double[] { x, y, rot };
     }   //getDriveInputs
 
     //
