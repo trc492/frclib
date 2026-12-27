@@ -542,11 +542,13 @@ public class FrcPhotonVision extends PhotonCamera implements FrcSwerveDrive.Visi
 
             if (result.hasTargets())
             {
+                Transform3d robotToCam = getRobotToCamera();
+
                 detectedTargets = new ArrayList<>();
                 for (PhotonTrackedTarget target: result.getTargets())
                 {
                     detectedTargets.add(
-                        new TargetInfo(result, target, robotToCamera, getRobotEstimatedPose(target, robotToCamera)));
+                        new TargetInfo(result, target, robotToCam, getRobotEstimatedPose(target, robotToCam)));
                 }
 
                 if (comparator != null && detectedTargets.size() > 1)
@@ -601,6 +603,7 @@ public class FrcPhotonVision extends PhotonCamera implements FrcSwerveDrive.Visi
                 double timestamp = result.getTimestampSeconds();
                 List<PhotonTrackedTarget> targets = result.getTargets();
                 ArrayList<TargetInfo> matchedTags = new ArrayList<>();
+                Transform3d robotToCam = getRobotToCamera();
 
                 tracer.traceDebug(
                     instanceName, "[%d]: timestamp=%.6f, latency=%.6f, numTargets=%d",
@@ -613,7 +616,7 @@ public class FrcPhotonVision extends PhotonCamera implements FrcSwerveDrive.Visi
                     {
                         matchedTags.add(
                             new TargetInfo(
-                                result, target, robotToCamera, getRobotEstimatedPose(target, robotToCamera)));
+                                result, target, robotToCam, getRobotEstimatedPose(target, robotToCam)));
                     }
                 }
 

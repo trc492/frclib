@@ -414,7 +414,12 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
             {
                 Rotation2d currentAngle = Rotation2d.fromDegrees(swerveModules[i].getSteerAngle());
                 // These methods return the result, they don't change the object.
-                moduleVelocities[i] = moduleVelocities[i].optimize(currentAngle).cosineScale(currentAngle);
+                moduleVelocities[i] = moduleVelocities[i].optimize(currentAngle);
+                // A timed drive is commanded only once: nothing would raise the speed again as the wheels turn.
+                if (driveTime == 0.0)
+                {
+                    moduleVelocities[i] = moduleVelocities[i].cosineScale(currentAngle);
+                }
             }
             // Desaturate to prevent exceeding max speed
             moduleVelocities = SwerveDriveKinematics.desaturateWheelVelocities(moduleVelocities, maxDriveSpeed);

@@ -94,7 +94,8 @@ public class FrcXboxController extends TrcGameController
     private static final double DEF_DEADBAND_THRESHOLD = 0.15;
     private static HashMap<Integer, ButtonType> buttonTypeMap = null;
     public final XboxController gamepad;
-    private final TrcTimer rumbleTimer;
+    // Each rumble motor has its own timer, so they can run at the same time.
+    private final TrcTimer[] rumbleTimers = new TrcTimer[RumbleType.values().length];
     private ButtonEventHandler buttonEventHandler = null;
     private int leftXSign = 1, leftYSign = 1;
     private int rightXSign = 1, rightYSign = 1;
@@ -118,7 +119,10 @@ public class FrcXboxController extends TrcGameController
         gamepad.setRightYDeadband(0.0);
         gamepad.setLeftTriggerDeadband(0.0);
         gamepad.setRightTriggerDeadband(0.0);
-        this.rumbleTimer = new TrcTimer(instanceName + ".rumbleTimer");
+        for (RumbleType type: RumbleType.values())
+        {
+            rumbleTimers[type.ordinal()] = new TrcTimer(instanceName + ".rumbleTimer." + type);
+        }
         if (buttonTypeMap == null)
         {
             buttonTypeMap = new HashMap<>();
@@ -433,8 +437,8 @@ public class FrcXboxController extends TrcGameController
     }   //getTrigger
 
     /**
-     * This method sets the rumble output for the HID. The DS currently supports 2 rumble values, left rumble and
-     * right rumble.
+     * This method sets the rumble output for the HID. It sets one rumble motor. Call it once for each motor to rumble
+     * more than one at the same time.
      *
      * @param type specifies which rumble motor to set.
      * @param strength specifies the rumble strength (normalized value 0 to 1).
@@ -445,7 +449,7 @@ public class FrcXboxController extends TrcGameController
         gamepad.setRumble(type, strength);
         if (duration > 0.0)
         {
-            rumbleTimer.set(duration, this::rumbleExpired, type);
+            rumbleTimers[type.ordinal()].set(duration, this::rumbleExpired, type);
         }
     }   //setRumble
 

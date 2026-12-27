@@ -30,15 +30,25 @@ import org.wpilib.math.util.UnitConversions;
 import trclib.pathdrive.TrcPose2d;
 
 /**
- * This class provides the field dimensions and the AprilTag poses of the current season's field. The poses are in the
+ * This class provides the dimensions and the AprilTag poses of the selected field. By default, the poses are in the
  * WPILib field frame: the origin is the field center, +X points toward the blue alliance wall, +Y points left when
  * facing +X, and a positive heading is counterclockwise.
  */
 public class FrcField
 {
-    private static final Field field = Fields.DEFAULT_FIELD.loadField();
-    private static final double fieldLength = UnitConversions.metersToInches(field.getFieldLength());
-    private static final double fieldWidth = UnitConversions.metersToInches(field.getFieldWidth());
+    private static volatile Field field = Fields.DEFAULT_FIELD.loadField();
+
+    /**
+     * This method selects the field. It must be called before anything uses the field dimensions or the AprilTag
+     * poses. If it is not called, the field is WPILib's default field, which changes with the WPILib release. The
+     * new field has the WPILib field frame, so an origin set earlier must be set again.
+     *
+     * @param newField specifies the field to use.
+     */
+    public static void setField(Fields newField)
+    {
+        field = newField.loadField();
+    }   //setField
 
     /**
      * This method returns the WPILib field object, which has the field dimensions and the AprilTag layout.
@@ -80,7 +90,7 @@ public class FrcField
      */
     public static double getFieldLength()
     {
-        return fieldLength;
+        return UnitConversions.metersToInches(field.getFieldLength());
     }   //getFieldLength
 
     /**
@@ -90,7 +100,7 @@ public class FrcField
      */
     public static double getFieldWidth()
     {
-        return fieldWidth;
+        return UnitConversions.metersToInches(field.getFieldWidth());
     }   //getFieldWidth
 
 }   //class FrcField
