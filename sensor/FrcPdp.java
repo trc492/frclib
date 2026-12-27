@@ -22,23 +22,23 @@
 
 package frclib.sensor;
 
+import org.wpilib.hardware.power.PowerDistribution;
+
 import java.util.Arrays;
 
-import edu.wpi.first.util.sendable.Sendable;
-import edu.wpi.first.util.sendable.SendableBuilder;
-import edu.wpi.first.util.sendable.SendableRegistry;
-import edu.wpi.first.wpilibj.PowerDistribution;
+import trclib.robotcore.TrcCANBus;
 import trclib.robotcore.TrcRobot;
 import trclib.robotcore.TrcTaskMgr;
 import trclib.timer.TrcTimer;
 
 /**
- * This class extends the WPI PowerDistricbutonPanel class to provide monitoring of energy consumption of registered
+ * This class extends the WPILib PowerDistribution class to provide monitoring of energy consumption of registered
  * power channel.
  */
 public class FrcPdp extends PowerDistribution
 {
     private static final String moduleName = FrcPdp.class.getSimpleName();
+    private static final long TASK_INTERVAL_MS = 20;    //in msec
 
     /**
      * This class contains the info of a PDP channel.
@@ -80,11 +80,13 @@ public class FrcPdp extends PowerDistribution
      * Constructor: Creates an instance of the object.
      *
      * @param canId specifies the CAN ID of the PDP.
-     * @param moduleType specifies the module type (automatic, CTRE, or REV).
+     * @param canBusName specifies the CAN Bus name the PDP is connected to (e.g. "can_s0"), null for the default
+     *        (TrcCANBus.getDefaultBusName).
+     * @param moduleType specifies the module type (CTRE or REV).
      */
-    public FrcPdp(int canId, ModuleType moduleType)
+    public FrcPdp(int canId, String canBusName, ModuleType moduleType)
     {
-        super(canId, moduleType);
+        super(TrcCANBus.getCANPort(canBusName), canId, moduleType);
         numChannels = getNumChannels();
         channelNames = new String[numChannels];
         channelEnergyUsed = new double[numChannels];
@@ -113,7 +115,7 @@ public class FrcPdp extends PowerDistribution
 
                 lastTimestamp = TrcTimer.getCurrentTime();
             }
-            energyUsedTaskObj.registerTask(TrcTaskMgr.TaskType.STANDALONE_TASK);
+            energyUsedTaskObj.registerTask(TrcTaskMgr.TaskType.STANDALONE_TASK, TASK_INTERVAL_MS);
         }
         else
         {
@@ -285,27 +287,5 @@ public class FrcPdp extends PowerDistribution
             lastTimestamp = currTime;
         }
     }   //energyUsedTask
-
-    public Sendable getPdpSendable()
-    {
-        PdpInfo pdpInfo = new PdpInfo();
-        SendableRegistry.setName(pdpInfo, moduleName);
-        return pdpInfo;
-    }   //getPdpSendable
-
-    private class PdpInfo implements Sendable
-    {
-        @Override
-        public void initSendable(SendableBuilder builder)
-        {
-            builder.setSmartDashboardType("PowerDistributionPanel");
-            for (int i = 0; i < numChannels; ++i) {
-                final int chan = i;
-                builder.addDoubleProperty("Chan" + i, () -> FrcPdp.this.getCurrent(chan), null);
-            }
-            builder.addDoubleProperty("Voltage", FrcPdp.this::getVoltage, null);
-            builder.addDoubleProperty("TotalCurrent", FrcPdp.this::getTotalCurrent, null);
-        }   //initSendable
-    }   //class PdpInfo
 
 }   //class FrcPdp

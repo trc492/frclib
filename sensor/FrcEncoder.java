@@ -22,14 +22,15 @@
 
 package frclib.sensor;
 
-import edu.wpi.first.wpilibj.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
+
 import trclib.sensor.TrcEncoder;
 
 /**
  * This interface specifies a common implementation of a generic encoder with which makes different tpes of encoders
  * compatible with each other.
  */
-public class FrcEncoder extends Encoder implements TrcEncoder
+public class FrcEncoder extends QuadratureEncoder implements TrcEncoder
 {
     public enum EncoderType
     {
@@ -43,6 +44,13 @@ public class FrcEncoder extends Encoder implements TrcEncoder
     private double offset = 0.0;
     private double zeroOffset = 0.0;
 
+    /**
+     * Constructor: Creates an instance of the object. It is a quadrature encoder on two Smart I/O channels.
+     *
+     * @param channelA specifies the Smart I/O channel of the A signal.
+     * @param channelB specifies the Smart I/O channel of the B signal.
+     * @param encodingType specifies the encoding type (X1, X2 or X4).
+     */
     public FrcEncoder(int channelA, int channelB, EncodingType encodingType)
     {
         super(channelA, channelB, false, encodingType);

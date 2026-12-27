@@ -47,9 +47,6 @@ import com.ctre.phoenix6.signals.NeutralModeValue;
 import com.ctre.phoenix6.signals.ReverseLimitTypeValue;
 import com.ctre.phoenix6.signals.ReverseLimitValue;
 
-import edu.wpi.first.util.sendable.Sendable;
-import edu.wpi.first.util.sendable.SendableBuilder;
-import edu.wpi.first.util.sendable.SendableRegistry;
 import trclib.controller.TrcPidController;
 import trclib.motor.TrcMotor;
 
@@ -68,23 +65,6 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     // The number of non-success error codes reported by the device after sending a command.
     private int errorCount = 0;
     private StatusCode lastStatus = null;
-
-    private class EncoderInfo implements Sendable
-    {
-        @Override
-        public void initSendable(SendableBuilder builder)
-        {
-            if (!talonFxConfigs.Feedback.FeedbackSensorSource.equals(FeedbackSensorSourceValue.RotorSensor))
-            {
-                throw new IllegalStateException("Only internal QuadEncoder supported for Shuffleboard!");
-            }
-
-            builder.setSmartDashboardType("Quadrature Encoder");
-            builder.addDoubleProperty("Speed", FrcCANPhoenix6Controller.this::getVelocity, null);
-            builder.addDoubleProperty("Distance", FrcCANPhoenix6Controller.this::getPosition, null);
-            builder.addDoubleProperty("DistancePerCount", () -> 1, null);
-        }   //initSendable
-    }   //class EncoderInfo
 
     /**
      * Constructor: Create an instance of the object.
@@ -110,18 +90,6 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     {
         this(instanceName, coreTalonFx, null);
     }   //FrcCANPhoenix6Controller
-
-    /**
-     * This method creates an EncoderInfo object and returns it.
-     *
-     * @return created GyroInfo object.
-     */
-    public Sendable getEncoderSendable()
-    {
-        EncoderInfo encoderInfo = new EncoderInfo();
-        SendableRegistry.setName(encoderInfo, toString());
-        return encoderInfo;
-    }   //getEncoderSendable
 
     /**
      * This method returns the number of error responses seen from the motor after sending a command.
@@ -251,6 +219,7 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     @Override
     public void resetFactoryDefault()
     {
+        prevPowerLimit = null;
         // Create a new TalonFX config which will contain all factory default configurations and apply it.
         talonFxConfigs = new TalonFXConfiguration();
         recordResponseCode("resetFactoryDefault", motor.getConfigurator().apply(talonFxConfigs));
@@ -453,8 +422,6 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     @Override
     public boolean isMotorRevLimitSwitchActive()
     {
-        recordResponseCode(
-            "isMotorRevLimitSwitchActive", motor.getConfigurator().refresh(talonFxConfigs.HardwareLimitSwitch));
         return (talonFxConfigs.HardwareLimitSwitch.ReverseLimitType.equals(ReverseLimitTypeValue.NormallyClosed)) ^
                (motor.getReverseLimit().getValue().equals(ReverseLimitValue.ClosedToGround));
     }   //isMotorRevLimitSwitchActive
@@ -467,8 +434,6 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     @Override
     public boolean isMotorFwdLimitSwitchActive()
     {
-        recordResponseCode(
-            "isMotorFwdLimitSwitchActive", motor.getConfigurator().refresh(talonFxConfigs.HardwareLimitSwitch));
         return (talonFxConfigs.HardwareLimitSwitch.ForwardLimitType.equals(ForwardLimitTypeValue.NormallyClosed)) ^
                (motor.getForwardLimit().getValue().equals(ForwardLimitValue.ClosedToGround));
     }   //isMotorFwdLimitSwitchActive
@@ -700,7 +665,7 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     @Override
     public void setMotorPosition(double position, Double powerLimit, double velocity, double feedForward)
     {
-        if (powerLimit != null && powerLimit != prevPowerLimit)
+        if (powerLimit != null && !Double.valueOf(Math.abs(powerLimit)).equals(prevPowerLimit))
         {
             // Set power limits only if provided and it's different from previous limit.
             // This is because "apply" configuration is blocking and expensive. We can't keep changing power limit
@@ -708,8 +673,6 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
             powerLimit = Math.abs(powerLimit);
             talonFxConfigs.MotorOutput.PeakForwardDutyCycle = powerLimit;
             talonFxConfigs.MotorOutput.PeakReverseDutyCycle = -powerLimit;
-            // TODO: Revisit this because it will give us an error:
-            // "Do not apply or refresh configs periodically, as configs are blocking"
             recordResponseCode("setMotorPositionPowerLimit", motor.getConfigurator().apply(talonFxConfigs.MotorOutput));
             prevPowerLimit = powerLimit;
         }

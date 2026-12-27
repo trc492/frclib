@@ -28,6 +28,7 @@ import com.ctre.phoenix.motorcontrol.SensorCollection;
 import com.ctre.phoenix.motorcontrol.can.TalonSRX;
 
 import trclib.motor.TrcMotor;
+import trclib.robotcore.TrcCANBus;
 
 /**
  * This class implements a CanTalonSrx motor controller. It extends the TrcMotor class and
@@ -40,11 +41,26 @@ public class FrcCANTalonSRX extends FrcCANPhoenix5Controller<TalonSRX>
      *
      * @param instanceName specifies the instance name.
      * @param canId specifies the CAN ID of the device.
+     * @param canBusName specifies the CAN Bus name the motor is connected to (e.g. "can_s0"), null for the default
+     *        (TrcCANBus.getDefaultBusName).
+     * @param sensors specifies external sensors, can be null if none.
+     */
+    public FrcCANTalonSRX(String instanceName, int canId, String canBusName, TrcMotor.ExternalSensors sensors)
+    {
+        super(
+            instanceName, new TalonSRX(canId, canBusName != null? canBusName: TrcCANBus.getDefaultBusName()), sensors);
+    }   //FrcCANTalonSRX
+
+    /**
+     * Constructor: Creates an instance of the object.
+     *
+     * @param instanceName specifies the instance name.
+     * @param canId specifies the CAN ID of the device.
      * @param sensors specifies external sensors, can be null if none.
      */
     public FrcCANTalonSRX(String instanceName, int canId, TrcMotor.ExternalSensors sensors)
     {
-        super(instanceName, new TalonSRX(canId), sensors);
+        this(instanceName, canId, null, sensors);
     }   //FrcCANTalonSRX
 
     /**
@@ -55,7 +71,7 @@ public class FrcCANTalonSRX extends FrcCANPhoenix5Controller<TalonSRX>
      */
     public FrcCANTalonSRX(String instanceName, int canId)
     {
-        this(instanceName, canId, null);
+        this(instanceName, canId, null, null);
     }   //FrcCANTalonSRX
 
     /**

@@ -22,8 +22,11 @@
 
 package frclib.output;
 
-import edu.wpi.first.wpilibj.PneumaticsModuleType;
-import edu.wpi.first.wpilibj.Solenoid;
+import org.wpilib.hardware.bus.CANPort;
+import org.wpilib.hardware.pneumatic.PneumaticsModuleType;
+import org.wpilib.hardware.pneumatic.Solenoid;
+
+import trclib.robotcore.TrcCANBus;
 import trclib.timer.TrcTimer;
 
 /**
@@ -58,14 +61,18 @@ public class FrcPneumatic
      *
      * @param instanceName specifies the instance name.
      * @param canId specifies the CAN ID of the Pneumatics Control Module.
+     * @param canBusName specifies the CAN Bus name the Pneumatics Control Module is connected to (e.g. "can_s0"), null
+     *        for the default (TrcCANBus.getDefaultBusName).
      * @param moduleType specifies the module type to use.
      * @param extendChannel specifies the pneumatic channel to extend the cylinder.
      */
-    public FrcPneumatic(String instanceName, int canId, PneumaticsModuleType moduleType, int extendChannel)
+    public FrcPneumatic(
+        String instanceName, int canId, String canBusName, PneumaticsModuleType moduleType, int extendChannel)
     {
         initPneumatic(instanceName);
         solenoids = new Solenoid[1];
-        solenoids[INDEX_EXTEND] = new Solenoid(canId, moduleType, extendChannel);
+        solenoids[INDEX_EXTEND] = new Solenoid(
+            TrcCANBus.getCANPort(canBusName), canId, moduleType, extendChannel);
     }   //FrcPneumatic
 
     /**
@@ -73,17 +80,22 @@ public class FrcPneumatic
      *
      * @param instanceName specifies the instance name.
      * @param canId specifies the CAN ID of the Pneumatics Control Module.
+     * @param canBusName specifies the CAN Bus name the Pneumatics Control Module is connected to (e.g. "can_s0"), null
+     *        for the default (TrcCANBus.getDefaultBusName).
      * @param moduleType specifies the module type to use.
      * @param extendChannel specifies the pneumatic channel to extend the cylinder.
-     * @param extendChannel specifies the pneumatic channel to retract the cylinder.
+     * @param retractChannel specifies the pneumatic channel to retract the cylinder.
      */
     public FrcPneumatic(
-        String instanceName, int canId, PneumaticsModuleType moduleType, int extendChannel, int retractChannel)
+        String instanceName, int canId, String canBusName, PneumaticsModuleType moduleType, int extendChannel,
+        int retractChannel)
     {
+        CANPort canPort = TrcCANBus.getCANPort(canBusName);
+
         initPneumatic(instanceName);
         solenoids = new Solenoid[2];
-        solenoids[INDEX_EXTEND] = new Solenoid(canId, moduleType, extendChannel);
-        solenoids[INDEX_RETRACT] = new Solenoid(canId, moduleType, retractChannel);
+        solenoids[INDEX_EXTEND] = new Solenoid(canPort, canId, moduleType, extendChannel);
+        solenoids[INDEX_RETRACT] = new Solenoid(canPort, canId, moduleType, retractChannel);
     }   //FrcPneumatic
 
     /**

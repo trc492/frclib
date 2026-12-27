@@ -22,21 +22,20 @@
 
 package frclib.robotcore;
 
-import java.io.InputStream;
-import java.io.IOException;
+import org.wpilib.driverstation.RobotState;
+import org.wpilib.framework.OpModeRobot;
+import org.wpilib.opmode.OpMode;
+import org.wpilib.simulation.SystemcoreSim;
+import org.wpilib.system.DataLogManager;
+import org.wpilib.system.RobotController;
 
-import edu.wpi.first.wpilibj.DataLogManager;
-import edu.wpi.first.wpilibj.DriverStation;
-import edu.wpi.first.wpilibj.RobotBase;
-import edu.wpi.first.wpilibj.RobotController;
-import edu.wpi.first.wpilibj.internal.DriverStationModeThread;
-import edu.wpi.first.util.WPIUtilJNI;
-import edu.wpi.first.hal.DriverStationJNI;
-import edu.wpi.first.wpilibj.livewindow.LiveWindow;
-import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
+import java.io.IOException;
+import java.io.InputStream;
+
 import frclib.driverio.FrcDashboard;
 import trclib.motor.TrcMotor;
 import trclib.robotcore.TrcBuildInfo;
+import trclib.robotcore.TrcCANBus;
 import trclib.robotcore.TrcDataLog;
 import trclib.robotcore.TrcDbgTrace;
 import trclib.robotcore.TrcEvent;
@@ -47,26 +46,34 @@ import trclib.robotcore.TrcRobot.RobotMode;
 import trclib.robotcore.TrcRobot.RunMode;
 import trclib.robotcore.TrcTaskMgr;
 import trclib.robotcore.TrcWatchdogMgr;
+import trclib.simulation.TrcSimulator;
 import trclib.timer.TrcTimer;
 
 /**
- * This class defines and implements the FrcRobotBase object. The FrcRobotBase object implements a cooperative
- * multitasking robot. Different subsystems register themselves as CoopTasks. FrcRobotBase uses the TaskMgr to
- * task switch between different subsystem tasks at various points in the robot loop. This basically simulates
- * a cooperative multitasking scheduler that task switches between them in different modes.
+ * This class implements a cooperative multitasking robot on top of the WPILib opmode framework (OpModeRobot). WPILib
+ * owns the main loop, which runs at a fixed period. This class runs the TRC framework inside it: the tasks registered
+ * with TrcTaskMgr, the event callbacks and the robot mode objects (see setupRobotModes). Each robot mode object is
+ * published to the Driver Station as an opmode.
+ * <p>
+ * The subclass creates and initializes the robot in its constructor, and calls setupRobotModes there. The constructor
+ * runs on the main robot thread, the thread that also runs the loop.
+ * <p>
+ * Order of a loop: PRE_PERIODIC tasks, event callbacks, robotModePeriodic, the robot mode's periodic, POST_PERIODIC
+ * tasks. On a mode change, before the loop: STOP tasks, stopMode, robotStopMode of the previous mode, then
+ * robotStartMode, startMode, START tasks of the new mode.
  */
-public abstract class FrcRobot extends RobotBase
+public abstract class FrcRobot extends OpModeRobot
 {
     private static final String moduleName = FrcRobot.class.getSimpleName();
     private static final boolean debugLoopTimeEnabled = false;
     private static final boolean dashboardEnabled = true;
-
-    private boolean liveWindowEnabled = false;
-
+    private static final double DEF_LOOP_PERIOD = 0.01;     //in sec (100 Hz)
     /**
-     * This method is called to initialize the robot.
+     * The default CAN bus of CAN devices created without a CAN bus name. Robot code can override it: call
+     * TrcCANBus.setDefaultBusName at the beginning of its constructor, before creating any CAN device.
      */
-    public abstract void robotInit();
+    public static final String DEF_CANBUS_NAME = "can_s0";
+    private static final double SLOW_LOOP_INTERVAL = 0.05;  //in sec (20 Hz)
 
     /**
      * This method is called to prepare the robot before a robot mode is about to start.
@@ -92,48 +99,130 @@ public abstract class FrcRobot extends RobotBase
      * @param slowPeriodicLoop specifies true if it is running the slow periodic loop on the main robot thread,
      *        false otherwise.
      */
-    public abstract void robotPeriodic(RunMode runMode, boolean slowPeriodicLoop);
+    public abstract void robotModePeriodic(RunMode runMode, boolean slowPeriodicLoop);
+
+    /**
+     * This class is the WPILib opmode that runs a robot mode object. WPILib creates a new one each time the opmode is
+     * selected, but the robot mode object is created once and lives as long as the robot program.
+     */
+    private class ModeOpMode implements OpMode
+    {
+        private final RunMode runMode;
+        private final RobotMode robotMode;
+
+        /**
+         * Constructor: Creates an instance of the object.
+         *
+         * @param runMode specifies the run mode of the opmode.
+         * @param robotMode specifies the robot mode object to run.
+         */
+        private ModeOpMode(RunMode runMode, RobotMode robotMode)
+        {
+            this.runMode = runMode;
+            this.robotMode = robotMode;
+        }   //ModeOpMode
+
+        /**
+         * This method is called once when the robot is enabled with this opmode selected. There is no end method: the
+         * mode is stopped by the change to the next mode, which happens in the same loop.
+         */
+        @Override
+        public void start()
+        {
+            try
+            {
+                changeMode(runMode);
+            }
+            catch (Exception e)
+            {
+                handleException(e);
+                throw e;
+            }
+        }   //start
+
+        /**
+         * This method is called periodically while the opmode is running, after enabledPeriodic.
+         */
+        @Override
+        public void periodic()
+        {
+            try
+            {
+                runModePeriodic(robotMode);
+            }
+            catch (Exception e)
+            {
+                handleException(e);
+                throw e;
+            }
+        }   //periodic
+
+    }   //class ModeOpMode
 
     private final TrcDbgTrace globalTracer;
     private final FrcDashboard dashboard;
     private final String robotName;
     private static FrcRobot instance;
-    private Thread robotThread;
+    private final Thread robotThread;
+    private final long robotInitStartNanoTime;
     private TrcWatchdogMgr.Watchdog robotThreadWatchdog;
-    private volatile boolean terminate = false;
+    private boolean robotInitCompleted = false;
 
-    private TrcLoopProfiler robotMainLoopProfiler = new TrcLoopProfiler(moduleName);
+    private final TrcLoopProfiler robotMainLoopProfiler = new TrcLoopProfiler(moduleName);
     private static long loopCounter = 0;
     private static long slowLoopCounter = 0;
     private double nextSlowLoopTime = 0.0;
-    private RunMode prevMode = RunMode.INVALID_MODE;
+    private double modeElapsedTime = 0.0;
+    private boolean slowPeriodicLoop = false;
+    private boolean loopBegun = false;
     private RunMode currMode = RunMode.INVALID_MODE;
 
     private RobotMode teleOpMode = null;
     private RobotMode autoMode = null;
     private RobotMode testMode = null;
     private RobotMode disabledMode = null;
+    private boolean robotModesSet = false;
     private TrcEvent commStatusEvent = null;
     private TrcEvent.Callback commStatusEventCallback = null;
     private boolean prevCommStatus = false;
 
     /**
-     * Constructor: Create an instance of the object.
+     * Constructor: Creates an instance of the object with the default loop period of 10 msec (100 Hz).
      *
      * @param robotName specifies the robot name.
      */
     public FrcRobot(String robotName)
     {
-        super();
+        this(robotName, DEF_LOOP_PERIOD);
+    }   //FrcRobot
+
+    /**
+     * Constructor: Creates an instance of the object. WPILib runs the loop at a fixed period that cannot be changed
+     * afterwards. Call getPeriod to get it.
+     *
+     * @param robotName specifies the robot name.
+     * @param loopPeriod specifies the main loop period in seconds, must be greater than 0. It should be longer than
+     *        the time a loop normally takes, or WPILib reports loop overruns.
+     */
+    public FrcRobot(String robotName, double loopPeriod)
+    {
+        super(validateLoopPeriod(loopPeriod));
 
         if (instance != null)
         {
-            throw new RuntimeException("FrcRobotBase has already been instantiated.");
+            throw new RuntimeException("FrcRobot has already been instantiated.");
         }
-        // All trclib times (TrcTimer, trace and data logs, timestamps) run on the FPGA clock, the time base of WPILib
-        // and vendor timestamps (e.g. PhotonLib results). Set it before any timer is set: changing it moves all times.
-        TrcTimer.setPlatformTimeSource(() -> RobotController.getFPGATime()*1000L);
+        // All trclib times (TrcTimer, trace and data logs, timestamps) run on the WPILib monotonic clock, which is in
+        // nanoseconds. Set it before any timer is set: changing it moves all times.
+        TrcTimer.setPlatformTimeSource(RobotController::getMonotonicTime);
+        this.robotInitStartNanoTime = TrcTimer.getNanoTime();
         TrcRobot.setBatteryVoltageSupplier(RobotController::getBatteryVoltage);
+        TrcCANBus.setDefaultBusName(DEF_CANBUS_NAME);
+        if (isSimulation())
+        {
+            // Simulated motors only run while the robot is enabled, and the battery voltage drops with their current.
+            TrcSimulator.setPlatformHooks(RobotState::isEnabled, SystemcoreSim::setVInVoltage);
+        }
         //
         // Must be done before instantiating TrcDbgTrace.
         //
@@ -142,7 +231,34 @@ public abstract class FrcRobot extends RobotBase
         this.robotName = robotName;
         instance = this;
         dashboard.clearDisplay();
+        printBanner();
+
+        this.robotThread = Thread.currentThread();
+        this.robotThreadWatchdog = TrcWatchdogMgr.registerWatchdog(robotThread.getName() + ".watchdog");
+        TrcEvent.registerEventCallback();
+        // The robot code normally closes the logs at a mode change. This closes a log still open when the program
+        // exits normally (e.g. closing the simulator), so its last buffered data is written.
+        Runtime.getRuntime().addShutdownHook(new Thread(this::closeLogs, moduleName + ".shutdown"));
     }   //FrcRobot
+
+    /**
+     * This method checks the loop period before it is passed to WPILib.
+     *
+     * @param loopPeriod specifies the main loop period in seconds.
+     * @return the same loop period.
+     * @throws IllegalArgumentException if the loop period is not greater than 0.
+     */
+    private static double validateLoopPeriod(double loopPeriod)
+    {
+        if (!(loopPeriod > 0.0))
+        {
+            throw new IllegalArgumentException(
+                moduleName + ": loopPeriod must be greater than 0 (" + loopPeriod + "), WPILib cannot run a free " +
+                "running loop.");
+        }
+
+        return loopPeriod;
+    }   //validateLoopPeriod
 
     /**
      * This method returns the saved instance. This is a static method. So other class can get to this class instance
@@ -232,20 +348,50 @@ public abstract class FrcRobot extends RobotBase
     }   //getCurrentRunMode
 
     /**
-     * This method is called by the subclass to set up various robot mode objects.
+     * This method is called by the subclass once, in its constructor, to set up various robot mode objects. It
+     * publishes the TeleOp, Autonomous and Test mode objects to the Driver Station as the opmodes "TeleOp", "Auto" and
+     * "Test". Test is a Utility opmode in WPILib. The Disabled mode object runs whenever no opmode is running.
      *
-     * @param teleOpMode specifies the TeleOp mode object.
-     * @param autoMode specifies the Autonomous mode object.
-     * @param testMode specifies the Test mode object.
-     * @param disabledMode specifies the Disabled mode object.
+     * @param teleOpMode specifies the TeleOp mode object, null if none.
+     * @param autoMode specifies the Autonomous mode object, null if none.
+     * @param testMode specifies the Test mode object, null if none.
+     * @param disabledMode specifies the Disabled mode object, null if none.
      */
     public void setupRobotModes(RobotMode teleOpMode, RobotMode autoMode, RobotMode testMode, RobotMode disabledMode)
     {
+        if (robotModesSet)
+        {
+            throw new IllegalStateException("Robot modes have already been set up.");
+        }
+
         this.teleOpMode = teleOpMode;
         this.autoMode = autoMode;
         this.testMode = testMode;
         this.disabledMode = disabledMode;
+        robotModesSet = true;
+
+        addModeOpMode(org.wpilib.hardware.hal.RobotMode.TELEOPERATED, "TeleOp", RunMode.TELEOP_MODE, teleOpMode);
+        addModeOpMode(org.wpilib.hardware.hal.RobotMode.AUTONOMOUS, "Auto", RunMode.AUTO_MODE, autoMode);
+        addModeOpMode(org.wpilib.hardware.hal.RobotMode.UTILITY, "Test", RunMode.TEST_MODE, testMode);
+        publishOpModes();
     }   //setupRobotModes
+
+    /**
+     * This method adds the opmode that runs the specified robot mode object. It does nothing if there is none.
+     *
+     * @param wpilibMode specifies the WPILib robot mode the opmode is selected in.
+     * @param name specifies the opmode name on the Driver Station.
+     * @param runMode specifies the run mode of the opmode.
+     * @param robotMode specifies the robot mode object to run, null if none.
+     */
+    private void addModeOpMode(
+        org.wpilib.hardware.hal.RobotMode wpilibMode, String name, RunMode runMode, RobotMode robotMode)
+    {
+        if (robotMode != null)
+        {
+            addOpMode(wpilibMode, name, () -> new ModeOpMode(runMode, robotMode));
+        }
+    }   //addModeOpMode
 
     /**
      * This method returns the TeleOp robot mode object.
@@ -356,20 +502,389 @@ public abstract class FrcRobot extends RobotBase
         return commStatusEvent;
     }   //getCommStatusEvent
 
+    //
+    // Overrides OpModeRobot methods. They are final because the TRC framework runs in them: the season code goes in
+    // robotStartMode, robotStopMode, robotModePeriodic and the robot mode objects.
+    //
+
     /**
-     * Start the competition match. This specific startCompetition() implements "main loop" behavior like that of the
-     * FRC TimedRobot, with a primary "fast loop" running at a fast periodic rate (default 50 Hz). In addition, it
-     * also runs a "slow loop" running at a slow periodic rate (default to 20 Hz). This code needs to track the order
-     * of the modes starting to ensure that everything happens in the right order. Repeatedly run the correct method,
-     * either Autonomous or TeleOp when the robot is enabled. After running the correct method, wait for some state
-     * to change, either the other mode starts or the robot is disabled. Then go back and wait for the robot to be
-     * enabled again.
+     * This method is called by WPILib when the robot becomes disabled, including once when the program starts.
      */
-    public void startCompetition()
+    @Override
+    public final void disabledStart()
     {
-        final double slowPeriodicInterval = 0.05;   // 50 msec (20 Hz).
-        double periodicInterval = TrcTaskMgr.PERIODIC_INTERVAL_MS/1000.0;
+        try
+        {
+            // Already in Disabled mode if the robot was enabled without a running opmode.
+            if (currMode != RunMode.DISABLED_MODE)
+            {
+                changeMode(RunMode.DISABLED_MODE);
+            }
+        }
+        catch (Exception e)
+        {
+            handleException(e);
+            throw e;
+        }
+    }   //disabledStart
+
+    /**
+     * This method is called by WPILib periodically while the robot is disabled.
+     */
+    @Override
+    public final void disabledPeriodic()
+    {
+        try
+        {
+            beginLoop();
+            runModePeriodic(disabledMode);
+        }
+        catch (Exception e)
+        {
+            handleException(e);
+            throw e;
+        }
+    }   //disabledPeriodic
+
+    /**
+     * This method is called by WPILib periodically while an opmode is running, before the periodic method of the
+     * opmode.
+     */
+    @Override
+    public final void enabledPeriodic()
+    {
+        try
+        {
+            beginLoop();
+        }
+        catch (Exception e)
+        {
+            handleException(e);
+            throw e;
+        }
+    }   //enabledPeriodic
+
+    /**
+     * This method is called by WPILib at the end of every loop.
+     */
+    @Override
+    public final void robotPeriodic()
+    {
+        try
+        {
+            if (!loopBegun)
+            {
+                // Neither disabledPeriodic nor enabledPeriodic was called: the robot is enabled but no opmode is
+                // running (none selected, or an unknown one). WPILib doesn't call disabledStart in this case, so stop
+                // the previous mode here, or it would keep the robot moving.
+                if (currMode != RunMode.DISABLED_MODE)
+                {
+                    globalTracer.traceWarn(moduleName, "Robot is enabled without an opmode, running Disabled mode.");
+                    changeMode(RunMode.DISABLED_MODE);
+                }
+                beginLoop();
+                runModePeriodic(disabledMode);
+            }
+            endLoop();
+        }
+        catch (Exception e)
+        {
+            handleException(e);
+            throw e;
+        }
+    }   //robotPeriodic
+
+    /**
+     * This method is called by WPILib at the end of every loop when the program runs in simulation. It advances the
+     * simulated motors. Override it to simulate more (e.g. sensors), and call super.simulationPeriodic first.
+     */
+    @Override
+    public void simulationPeriodic()
+    {
+        TrcSimulator.update();
+    }   //simulationPeriodic
+
+    /**
+     * This method is called to shut down the TRC framework and release the WPILib resources. WPILib doesn't call it
+     * when the robot program ends because the process exits. It must be called on the thread that created the object.
+     */
+    @Override
+    public void close()
+    {
+        TrcEvent.unregisterEventCallback();
+        if (robotThreadWatchdog != null)
+        {
+            robotThreadWatchdog.unregister();
+            robotThreadWatchdog = null;
+        }
+        TrcPeriodicThread.setRobotInitialized(false);
+        TrcMotor.clearOdometryMotorsList(true);
+        dashboard.terminateDashboardTask();
+        TrcTaskMgr.shutdown();
+        TrcSimulator.shutdown();
+        closeLogs();
+        instance = null;
+        super.close();
+    }   //close
+
+    /**
+     * This method returns the robot mode object of the specified run mode.
+     *
+     * @param runMode specifies the run mode.
+     * @return robot mode object, null if none.
+     */
+    private RobotMode getRobotModeObject(RunMode runMode)
+    {
+        return switch (runMode)
+        {
+            case DISABLED_MODE -> disabledMode;
+            case AUTO_MODE -> autoMode;
+            case TELEOP_MODE -> teleOpMode;
+            case TEST_MODE -> testMode;
+            default -> null;
+        };
+    }   //getRobotModeObject
+
+    /**
+     * This method stops the current mode and starts the specified mode. It also restarts the mode if it is the same as
+     * the current mode. The first mode change marks the end of the robot initialization.
+     *
+     * @param newMode specifies the mode to start.
+     */
+    private void changeMode(RunMode newMode)
+    {
+        final RunMode prevMode = currMode;
         long startNanoTime;
+        RobotMode robotMode;
+
+        if (!robotInitCompleted)
+        {
+            // The subclass constructor has finished, tell all periodic threads to start running.
+            robotMainLoopProfiler.recordProfilePointElapsedTime("RobotInit", robotInitStartNanoTime, false);
+            TrcPeriodicThread.setRobotInitialized(true);
+            robotInitCompleted = true;
+        }
+
+        currMode = newMode;
+        globalTracer.traceInfo(moduleName, "*** Transitioning from " + prevMode + " to " + currMode + " ***");
+
+        if (prevMode != RunMode.INVALID_MODE)
+        {
+            //
+            // Execute all stop tasks for previous mode.
+            //
+            globalTracer.traceDebug(moduleName, "Running %s.stopTask.", prevMode);
+            startNanoTime = TrcTimer.getNanoTime();
+            TrcTaskMgr.executeTaskType(TrcTaskMgr.TaskType.STOP_TASK, prevMode, false);
+            robotMainLoopProfiler.recordProfilePointElapsedTime("StopTask", startNanoTime, true);
+            //
+            // Stop previous mode.
+            //
+            globalTracer.traceDebug(moduleName, "Running %s.stopMode.", prevMode);
+            startNanoTime = TrcTimer.getNanoTime();
+            robotMode = getRobotModeObject(prevMode);
+            if (robotMode != null)
+            {
+                robotMode.stopMode(prevMode, currMode);
+            }
+            robotMainLoopProfiler.recordProfilePointElapsedTime("StopMode", startNanoTime, true);
+            //
+            // Run robotStopMode for the previous mode.
+            //
+            globalTracer.traceDebug(moduleName, "Running %s.robotStopMode.", prevMode);
+            startNanoTime = TrcTimer.getNanoTime();
+            robotStopMode(prevMode, currMode);
+            robotMainLoopProfiler.recordProfilePointElapsedTime("RobotStopMode", startNanoTime, true);
+
+            if (debugLoopTimeEnabled)
+            {
+                TrcTaskMgr.printAllRegisteredTasks();
+            }
+        }
+
+        TrcRobot.setRunMode(currMode);
+        TrcTimer.recordModeStartTime();
+        if (currMode != RunMode.DISABLED_MODE)
+        {
+            // Mark the mode start (e.g. the match start in Autonomous) for the trace log and data log names. The logs
+            // are usually opened earlier, in Disabled mode.
+            TrcDbgTrace.markModeStart();
+            TrcDataLog.markModeStart();
+        }
+        //
+        // Run robotStartMode for the current mode.
+        //
+        globalTracer.traceDebug(moduleName, "Running %s.robotStartMode.", currMode);
+        startNanoTime = TrcTimer.getNanoTime();
+        robotStartMode(currMode, prevMode);
+        robotMainLoopProfiler.recordProfilePointElapsedTime("RobotStartMode", startNanoTime, true);
+        //
+        // Start current mode.
+        //
+        globalTracer.traceDebug(moduleName, "Running %s.startMode.", currMode);
+        startNanoTime = TrcTimer.getNanoTime();
+        robotMode = getRobotModeObject(currMode);
+        if (robotMode != null)
+        {
+            robotMode.startMode(prevMode, currMode);
+        }
+        robotMainLoopProfiler.recordProfilePointElapsedTime("StartMode", startNanoTime, true);
+        //
+        // Execute all start tasks for current mode.
+        //
+        globalTracer.traceDebug(moduleName, "Running %s.startTask.", currMode);
+        startNanoTime = TrcTimer.getNanoTime();
+        TrcTaskMgr.executeTaskType(TrcTaskMgr.TaskType.START_TASK, currMode, false);
+        robotMainLoopProfiler.recordProfilePointElapsedTime("StartTask", startNanoTime, true);
+        //
+        // Reset all performance counters for the mode. The first loop of the mode is a slow loop.
+        //
+        loopCounter = 0;
+        slowLoopCounter = 0;
+        nextSlowLoopTime = 0.0;
+    }   //changeMode
+
+    /**
+     * This method runs the part of the loop before the periodic method of the robot mode: loop timing, Comm Status
+     * Monitor, PRE_PERIODIC tasks, event callbacks and robotModePeriodic.
+     */
+    private void beginLoop()
+    {
+        loopBegun = true;
+        TrcTaskMgr.beginMainLoop(getPeriod());
+        robotMainLoopProfiler.recordLoopStartTime();
+        modeElapsedTime = TrcTimer.getModeElapsedTime();
+        double currTime = robotMainLoopProfiler.getLoopStartTime();
+        slowPeriodicLoop = currTime >= nextSlowLoopTime;
+
+        loopCounter++;
+        if (slowPeriodicLoop)
+        {
+            // Schedule from the previous due time, so the average rate is right even if the slow loop interval is not
+            // a multiple of the loop period. Start over from the current time if it is late by an interval or more.
+            nextSlowLoopTime += SLOW_LOOP_INTERVAL;
+            if (nextSlowLoopTime <= currTime)
+            {
+                nextSlowLoopTime = currTime + SLOW_LOOP_INTERVAL;
+            }
+            slowLoopCounter++;
+        }
+        // Comm Status Monitor is enabled.
+        if (commStatusEventCallback != null)
+        {
+            boolean commStatus = getCommStatus();
+
+            if (prevCommStatus ^ commStatus)
+            {
+                globalTracer.traceInfo(
+                    moduleName,
+                    "***** CommStatus: Comm is " + (commStatus? "connected": "disconnected") + ". *****");
+                commStatusEvent.setCallback(commStatusEventCallback, commStatus);
+                commStatusEvent.signal();
+                prevCommStatus = commStatus;
+            }
+        }
+        //
+        // PrePeriodic.
+        //
+        globalTracer.traceDebug(moduleName, "Running prePeriodicTask.");
+        long startNanoTime = TrcTimer.getNanoTime();
+        TrcTaskMgr.executeTaskType(TrcTaskMgr.TaskType.PRE_PERIODIC_TASK, currMode, slowPeriodicLoop);
+        robotMainLoopProfiler.recordProfilePointElapsedTime("PrePeriodicTask", startNanoTime, true);
+        //
+        // Perform event callback here because pre-periodic tasks have finished processing sensor inputs and
+        // may have signaled events. We will do all the callbacks before running periodic code.
+        //
+        TrcEvent.performEventCallback();
+
+        startNanoTime = TrcTimer.getNanoTime();
+        robotModePeriodic(currMode, slowPeriodicLoop);
+        robotMainLoopProfiler.recordProfilePointElapsedTime("RobotModePeriodic", startNanoTime, true);
+    }   //beginLoop
+
+    /**
+     * This method runs the periodic method of the specified robot mode object.
+     *
+     * @param robotMode specifies the robot mode object, null if none.
+     */
+    private void runModePeriodic(RobotMode robotMode)
+    {
+        globalTracer.traceDebug(moduleName, "Running periodic.");
+        long startNanoTime = TrcTimer.getNanoTime();
+        if (robotMode != null)
+        {
+            robotMode.periodic(modeElapsedTime, slowPeriodicLoop);
+        }
+        robotMainLoopProfiler.recordProfilePointElapsedTime("Periodic", startNanoTime, true);
+    }   //runModePeriodic
+
+    /**
+     * This method runs the part of the loop after the periodic method of the robot mode: POST_PERIODIC tasks, the
+     * dashboard running time and the watchdog heart beat. WPILib also checks for loop overruns, but it cannot tell
+     * which task is slow.
+     */
+    private void endLoop()
+    {
+        loopBegun = false;
+        //
+        // PostPeriodic.
+        //
+        globalTracer.traceDebug(moduleName, "Running postPeriodicTask.");
+        long startNanoTime = TrcTimer.getNanoTime();
+        TrcTaskMgr.executeTaskType(TrcTaskMgr.TaskType.POST_PERIODIC_TASK, currMode, slowPeriodicLoop);
+        robotMainLoopProfiler.recordProfilePointElapsedTime("PostPeriodicTask", startNanoTime, true);
+
+        startNanoTime = TrcTimer.getNanoTime();
+        if (dashboardEnabled && slowPeriodicLoop)
+        {
+            //
+            // Only update dashboard running time at periodic rate.
+            //
+            dashboard.displayPrintf(
+                0, "[%3d:%06.3f] %s", (int)(modeElapsedTime/60), modeElapsedTime%60, currMode);
+        }
+        robotMainLoopProfiler.recordProfilePointElapsedTime("UpdateTask", startNanoTime, true);
+
+        TrcTaskMgr.endMainLoop();
+        robotThreadWatchdog.sendHeartBeat();
+    }   //endLoop
+
+    /**
+     * This method is called when the loop throws an exception, before it is thrown on to WPILib, which ends the robot
+     * program. It records the exception in the trace log and closes the logs.
+     *
+     * @param e specifies the exception.
+     */
+    private void handleException(Exception e)
+    {
+        globalTracer.traceFatal(moduleName, "Caught unexpected exception:\n" + e);
+        TrcDbgTrace.printExceptionStack(e);
+        closeLogs();
+    }   //handleException
+
+    /**
+     * This method closes the trace log and the data log if they are still open, so their last buffered data is written.
+     */
+    private void closeLogs()
+    {
+        if (TrcDbgTrace.isTraceLogOpened())
+        {
+            globalTracer.traceWarn(moduleName, "Trace log still open at exit, closing it.");
+            TrcDbgTrace.closeTraceLog(null);
+        }
+
+        if (TrcDataLog.isOpen())
+        {
+            globalTracer.traceWarn(moduleName, "Data log still open at exit, closing it.");
+            TrcDataLog.close(null);
+        }
+    }   //closeLogs
+
+    /**
+     * This method prints the robot name and the build info to the trace log.
+     */
+    private void printBanner()
+    {
         TrcBuildInfo buildInfo = TrcBuildInfo.getBuildInfo();
         StringBuilder banner = new StringBuilder(
             "\n****************************************\n" +
@@ -386,347 +901,7 @@ public abstract class FrcRobot extends RobotBase
         }
         banner.append("\n****************************************\n");
         globalTracer.traceInfo(moduleName, banner.toString());
-
-        robotThread = Thread.currentThread();
-        robotThreadWatchdog = TrcWatchdogMgr.registerWatchdog(Thread.currentThread().getName() + ".watchdog");
-        TrcEvent.registerEventCallback();
-        // Running robotInit.
-        globalTracer.traceDebug(moduleName, "Running robotInit.");
-        startNanoTime = TrcTimer.getNanoTime();
-        robotInit();
-        robotMainLoopProfiler.recordProfilePointElapsedTime("RobotInit", startNanoTime, false);
-        TrcPeriodicThread.setRobotInitialized(true);
-        //
-        // WPILib house keeping.
-        //
-        DriverStationModeThread modeThread = new DriverStationModeThread();
-        int event = WPIUtilJNI.createEvent(false, false);
-        DriverStation.provideRefreshedDataEventHandle(event);
-        // Tell the DS that the robot is ready to be enabled.
-        DriverStationJNI.observeUserProgramStarting();
-        liveWindowEnabled = false;
-        LiveWindow.setEnabled(liveWindowEnabled);
-        robotThreadWatchdog.sendHeartBeat();
-        //
-        // Loop forever, calling the appropriate mode-dependent functions.
-        //
-        try
-        {
-            while (!Thread.currentThread().isInterrupted() && !terminate)
-            {
-                robotMainLoopProfiler.recordLoopStartTime();
-                //
-                // Determine the current run mode.
-                //
-                prevMode = currMode;
-                if (isDisabled())
-                {
-                    currMode = RunMode.DISABLED_MODE;
-                }
-                else if (isTest())
-                {
-                    currMode = RunMode.TEST_MODE;
-                }
-                else if (isAutonomous())
-                {
-                    currMode = RunMode.AUTO_MODE;
-                }
-                else if (isTeleop())
-                {
-                    currMode = RunMode.TELEOP_MODE;
-                }
-                else
-                {
-                    currMode = RunMode.INVALID_MODE;
-                }
-
-                if (currMode != prevMode)
-                {
-                    //
-                    // Detected mode transition.
-                    //
-                    globalTracer.traceInfo(
-                        moduleName, "*** Transitioning from " + prevMode + " to " + currMode + " ***");
-
-                    if (prevMode != RunMode.INVALID_MODE)
-                    {
-                        //
-                        // Execute all stop tasks for previous mode.
-                        //
-                        globalTracer.traceDebug(moduleName, "Running %s.stopTask.", prevMode);
-                        startNanoTime = TrcTimer.getNanoTime();
-                        TrcTaskMgr.executeTaskType(TrcTaskMgr.TaskType.STOP_TASK, prevMode, false);
-                        robotMainLoopProfiler.recordProfilePointElapsedTime("StopTask", startNanoTime, true);
-                        //
-                        // Stop previous mode.
-                        //
-                        globalTracer.traceDebug(moduleName, "Running %s.stopMode.", prevMode);
-                        startNanoTime = TrcTimer.getNanoTime();
-                        if (prevMode == RunMode.DISABLED_MODE && disabledMode != null)
-                        {
-                            disabledMode.stopMode(prevMode, currMode);
-                        }
-                        else if (prevMode == RunMode.TEST_MODE && testMode != null)
-                        {
-                            testMode.stopMode(prevMode, currMode);
-                        }
-                        else if (prevMode == RunMode.AUTO_MODE && autoMode != null)
-                        {
-                            autoMode.stopMode(prevMode, currMode);
-                        }
-                        else if (prevMode == RunMode.TELEOP_MODE && teleOpMode != null)
-                        {
-                            teleOpMode.stopMode(prevMode, currMode);
-                        }
-                        robotMainLoopProfiler.recordProfilePointElapsedTime("StopMode", startNanoTime, true);
-                        //
-                        // Run robotStopMode for the previous mode.
-                        //
-                        globalTracer.traceDebug(moduleName, "Running %s.robotStopMode.", prevMode);
-                        startNanoTime = TrcTimer.getNanoTime();
-                        robotStopMode(prevMode, currMode);
-                        robotMainLoopProfiler.recordProfilePointElapsedTime("RobotStopMode", startNanoTime, true);
-
-                        if (debugLoopTimeEnabled)
-                        {
-                            TrcTaskMgr.printAllRegisteredTasks();
-                        }
-                    }
-
-                    TrcRobot.setRunMode(currMode);
-                    TrcTimer.recordModeStartTime();
-                    if (currMode != RunMode.INVALID_MODE)
-                    {
-                        if (currMode != RunMode.DISABLED_MODE)
-                        {
-                            // Mark the mode start (e.g. the match start in Autonomous) for the trace log and data log
-                            // names. The logs are usually opened earlier, in Disabled mode.
-                            TrcDbgTrace.markModeStart();
-                            TrcDataLog.markModeStart();
-                        }
-                        //
-                        // Run robotStartMode for the current mode.
-                        //
-                        globalTracer.traceDebug(moduleName, "Running %s.robotStartMode.", currMode);
-                        startNanoTime = TrcTimer.getNanoTime();
-                        robotStartMode(currMode, prevMode);
-                        robotMainLoopProfiler.recordProfilePointElapsedTime("RobotStartMode", startNanoTime, true);
-                        //
-                        // Start current mode.
-                        //
-                        globalTracer.traceDebug(moduleName, "Running %s.startMode.", currMode);
-                        startNanoTime = TrcTimer.getNanoTime();
-                        if (currMode == RunMode.DISABLED_MODE)
-                        {
-                            liveWindowEnabled = false;
-                            if (disabledMode != null)
-                            {
-                                disabledMode.startMode(prevMode, currMode);
-                            }
-                        }
-                        else if (currMode == RunMode.TEST_MODE)
-                        {
-                            liveWindowEnabled = false;
-                            if (testMode != null)
-                            {
-                                testMode.startMode(prevMode, currMode);
-                            }
-                        }
-                        else if (currMode == RunMode.AUTO_MODE)
-                        {
-                            liveWindowEnabled = false;
-                            if (autoMode != null)
-                            {
-                                autoMode.startMode(prevMode, currMode);
-                            }
-                        }
-                        else if (currMode == RunMode.TELEOP_MODE)
-                        {
-                            liveWindowEnabled = false;
-                            if (teleOpMode != null)
-                            {
-                                teleOpMode.startMode(prevMode, currMode);
-                            }
-                        }
-                        LiveWindow.setEnabled(liveWindowEnabled);
-                        robotMainLoopProfiler.recordProfilePointElapsedTime("StartMode", startNanoTime, true);
-                        //
-                        // Execute all start tasks for current mode.
-                        //
-                        globalTracer.traceDebug(moduleName, "Running %s.startTask.", currMode);
-                        startNanoTime = TrcTimer.getNanoTime();
-                        TrcTaskMgr.executeTaskType(TrcTaskMgr.TaskType.START_TASK, currMode, false);
-                        robotMainLoopProfiler.recordProfilePointElapsedTime("StartTask", startNanoTime, true);
-                    }
-                    //
-                    // Reset all performance counters for the mode.
-                    //
-                    loopCounter = 0;
-                    slowLoopCounter = 0;
-                    nextSlowLoopTime = robotMainLoopProfiler.getLoopStartTime();
-                }
-
-                //
-                // Run the time slice.
-                //
-                double modeElapsedTime = TrcTimer.getModeElapsedTime();
-                double currTime = robotMainLoopProfiler.getHighPrecisionCurrentTime();
-                boolean slowPeriodicLoop = currTime >= nextSlowLoopTime;
-
-                loopCounter++;
-                if (slowPeriodicLoop)
-                {
-                    nextSlowLoopTime = currTime + slowPeriodicInterval;
-                    slowLoopCounter++;
-                }
-                // Comm Status Monitor is enabled.
-                if (commStatusEventCallback != null)
-                {
-                    boolean commStatus = getCommStatus();
-
-                    if (prevCommStatus ^ commStatus)
-                    {
-                        globalTracer.traceInfo(
-                            moduleName,
-                            "***** CommStatus: Comm is " + (commStatus? "connected": "disconnected") + ". *****");
-                        commStatusEvent.setCallback(commStatusEventCallback, commStatus);
-                        commStatusEvent.signal();
-                        prevCommStatus = commStatus;
-                    }
-                }
-                //
-                // PrePeriodic.
-                //
-                globalTracer.traceDebug(moduleName, "Running %s.prePeriodicTask.", currMode);
-                startNanoTime = TrcTimer.getNanoTime();
-                TrcTaskMgr.executeTaskType(TrcTaskMgr.TaskType.PRE_PERIODIC_TASK, currMode, slowPeriodicLoop);
-                robotMainLoopProfiler.recordProfilePointElapsedTime("PrePeriodicTask", startNanoTime, true);
-                //
-                // Perform event callback here because pre-periodic tasks have finished processing sensor inputs and
-                // may have signaled events. We will do all the callbacks before running periodic code.
-                //
-                TrcEvent.performEventCallback();
-                //
-                // Periodic.
-                //
-                globalTracer.traceDebug(moduleName, "Running %s.periodic.", currMode);
-                startNanoTime = TrcTimer.getNanoTime();
-                if (currMode == RunMode.DISABLED_MODE && disabledMode != null)
-                {
-                    modeThread.inDisabled(true);
-                    robotPeriodic(currMode, slowPeriodicLoop);
-                    disabledMode.periodic(modeElapsedTime, slowPeriodicLoop);
-                    modeThread.inDisabled(false);
-                }
-                else if (currMode == RunMode.TEST_MODE && testMode != null)
-                {
-                    modeThread.inTest(true);
-                    robotPeriodic(currMode, slowPeriodicLoop);
-                    testMode.periodic(modeElapsedTime, slowPeriodicLoop);
-                    modeThread.inTest(false);
-                }
-                else if (currMode == RunMode.AUTO_MODE && autoMode != null)
-                {
-                    modeThread.inAutonomous(true);
-                    robotPeriodic(currMode, slowPeriodicLoop);
-                    autoMode.periodic(modeElapsedTime, slowPeriodicLoop);
-                    modeThread.inAutonomous(false);
-                }
-                else if (currMode == RunMode.TELEOP_MODE && teleOpMode != null)
-                {
-                    modeThread.inTeleop(true);
-                    robotPeriodic(currMode, slowPeriodicLoop);
-                    teleOpMode.periodic(modeElapsedTime, slowPeriodicLoop);
-                    modeThread.inTeleop(false);
-                }
-                robotMainLoopProfiler.recordProfilePointElapsedTime("Periodic", startNanoTime, true);
-                //
-                // PostPeriodic.
-                //
-                globalTracer.traceDebug(moduleName, "Running %s.postPeriodicTask.", currMode);
-                startNanoTime = TrcTimer.getNanoTime();
-                TrcTaskMgr.executeTaskType(TrcTaskMgr.TaskType.POST_PERIODIC_TASK, currMode, slowPeriodicLoop);
-                robotMainLoopProfiler.recordProfilePointElapsedTime("PostPeriodicTask", startNanoTime, true);
-
-                startNanoTime = TrcTimer.getNanoTime();
-                SmartDashboard.updateValues();
-                if (liveWindowEnabled)
-                {
-                    LiveWindow.updateValues();
-                }
-
-                if (dashboardEnabled && slowPeriodicLoop)
-                {
-                    //
-                    // Only update dashboard running time at periodic rate.
-                    //
-                    dashboard.displayPrintf(
-                        0, "[%3d:%06.3f] %s", (int)(modeElapsedTime/60), modeElapsedTime%60, currMode);
-                }
-                robotMainLoopProfiler.recordProfilePointElapsedTime("UpdateTask", startNanoTime, true);
-
-                robotThreadWatchdog.sendHeartBeat();
-                //
-                // Do house keeping statistics and keep loop timeslice timing.
-                // If periodicInterval (timeslice) is not zero and we haven't used up the timeslice, we will sleep the
-                // rest of the timeslice.
-                //
-                if (periodicInterval > 0.0)
-                {
-                    double loopTime =
-                        robotMainLoopProfiler.getHighPrecisionCurrentTime() - robotMainLoopProfiler.getLoopStartTime();
-                    if (loopTime >= periodicInterval*2.0)
-                    {
-                        globalTracer.traceWarn(
-                            moduleName, currMode + " took too long (" + loopTime + "s/" + periodicInterval + "s)");
-                    }
-                    else
-                    {
-                        TrcTimer.sleep((long) ((periodicInterval - loopTime)*1000));
-                    }
-                }
-            }
-        }
-        catch (Exception e)
-        {
-            globalTracer.traceFatal(moduleName, "Caught unexpected exception:\n" + e);
-            TrcDbgTrace.printExceptionStack(e);
-            throw e;
-        }
-        finally
-        {
-            DriverStation.removeRefreshedDataEventHandle(event);
-            modeThread.close();
-            // The robot code normally closes the logs at a mode change. Close any log still open when the loop ends
-            // (e.g. after an exception) so its last buffered data is written.
-            if (TrcDbgTrace.isTraceLogOpened())
-            {
-                globalTracer.traceWarn(moduleName, "Trace log still open at exit, closing it.");
-                TrcDbgTrace.closeTraceLog(null);
-            }
-
-            if (TrcDataLog.isOpen())
-            {
-                globalTracer.traceWarn(moduleName, "Data log still open at exit, closing it.");
-                TrcDataLog.close(null);
-            }
-        }
-    }   //startCompetition
-
-    /**
-     * Called to end the competition loop.
-     */
-    @Override
-    public void endCompetition()
-    {
-        TrcEvent.unregisterEventCallback();
-        robotThreadWatchdog.unregister();
-        robotThreadWatchdog = null;
-        TrcMotor.clearOdometryMotorsList(true);
-        dashboard.terminateDashboardTask();
-        TrcTaskMgr.shutdown();
-        terminate = true;
-    }   //endCompetition
+    }   //printBanner
 
     /**
      * This method prints the performance metrics of all loops and taska.
@@ -740,7 +915,7 @@ public abstract class FrcRobot extends RobotBase
     }   //printPerformanceMetrics
 
     /**
-     * This method returns the host name of the RobotRIO.
+     * This method returns the host name of the robot controller.
      *
      * @return host name.
      */
@@ -751,10 +926,13 @@ public abstract class FrcRobot extends RobotBase
         try
         {
             byte[] buff = new byte[256];
-            Process proc = Runtime.getRuntime().exec("hostname");
+            Process proc = Runtime.getRuntime().exec(new String[] {"hostname"});
             InputStream inStream = proc.getInputStream();
-            inStream.read(buff, 0, buff.length);
-            hostName = new String(buff);
+            int length = inStream.read(buff, 0, buff.length);
+            if (length > 0)
+            {
+                hostName = new String(buff, 0, length).trim();
+            }
         }
         catch(IOException e)
         {

@@ -22,7 +22,7 @@
 
 package frclib.sensor;
 
-import edu.wpi.first.wpilibj.AnalogInput;
+import org.wpilib.hardware.discrete.AnalogInput;
 
 /**
  * This class implements an analog sensor that provides method to read the sensor and scale to proper unit.
@@ -34,7 +34,7 @@ public class FrcAnalogSensor extends AnalogInput
     private final double sensorBias;
 
     /**
-     * Constructor: Create an instance of the object. 
+     * Constructor: Creates an instance of the object.
      *
      * @param instanceName specifies the instance name.
      * @param analogChannel specifies the analog channel the pressure sensor is on.

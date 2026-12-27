@@ -22,12 +22,10 @@
 
 package frclib.drivebase;
 
-import com.studica.frc.AHRS.NavXComType;
+import org.wpilib.command2.SubsystemBase;
 
-import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frclib.motor.FrcCANSparkMax.SparkMaxMotorParams;
 import frclib.motor.FrcMotorActuator;
-import frclib.sensor.FrcAHRSGyro;
 import frclib.sensor.FrcPigeon2;
 import trclib.controller.TrcPidController;
 import trclib.drivebase.TrcDriveBase;
@@ -47,8 +45,7 @@ public class FrcRobotBase extends SubsystemBase
 {
     public enum ImuType
     {
-        Pigeon2,
-        NavX
+        Pigeon2
     }   //enum ImuType
 
     /**
@@ -79,7 +76,6 @@ public class FrcRobotBase extends SubsystemBase
         public boolean imuInverted = false;
         public int imuCanId = 0;
         public String imuCanBusName = null;
-        public NavXComType navXComType = null;
         // Drive Motors
         public FrcMotorActuator.MotorType driveMotorType = null;
         public String driveMotorCanBusName = null;
@@ -132,22 +128,6 @@ public class FrcRobotBase extends SubsystemBase
         public TrcVision.CameraInfo[] camInfos = null;
         // Miscellaneous
         public LEDInfo[] ledInfos = null;
-
-        /**
-         * This methods sets NavX IMU info.
-         *
-         * @param imuName specifies the IMU instance name.
-         * @param navXComType specifies the port NavX is connected to.
-         * @return this object for chaining.
-         */
-        public RobotInfo setNavXImuInfo(String imuName, NavXComType navXComType)
-        {
-            this.imuName = imuName;
-            this.imuType = ImuType.NavX;
-            this.imuInverted = false;
-            this.navXComType = navXComType;
-            return this;
-        }   //setNavXImuInfo
 
         /**
          * This methods sets Pigeon2 IMU info.
@@ -523,10 +503,6 @@ public class FrcRobotBase extends SubsystemBase
         {
             case Pigeon2:
                 imu = new FrcPigeon2(robotInfo.imuName, robotInfo.imuCanId, robotInfo.imuCanBusName);
-                break;
-
-            case NavX:
-                imu = new FrcAHRSGyro(robotInfo.imuName, robotInfo.navXComType);
                 break;
 
             default:

@@ -39,23 +39,11 @@ public class FrcAnalogEncoder
      *
      * @param instanceName specifies the instance name.
      * @param channel specifies the analog channel for the encoder.
-     * @param powerRailIs3V3 specifies true if analog power rail is 3.3V, false if 5V.
-     */
-    public FrcAnalogEncoder(String instanceName, int channel, boolean powerRailIs3V3)
-    {
-        analogInput = new FrcAnalogInput(instanceName, channel, null, powerRailIs3V3);
-        absEncoder = new TrcAbsoluteEncoder(instanceName, this::getNormalizedValue, 0.0, 1.0);
-    }   //FrcAnalogEncoder
-
-    /**
-     * Constructor: Creates an instance of the object.
-     *
-     * @param instanceName specifies the instance name.
-     * @param channel specifies the analog channel for the encoder.
      */
     public FrcAnalogEncoder(String instanceName, int channel)
     {
-        this(instanceName, channel, false);
+        analogInput = new FrcAnalogInput(instanceName, channel);
+        absEncoder = new TrcAbsoluteEncoder(instanceName, this::getNormalizedValue, 0.0, 1.0);
     }   //FrcAnalogEncoder
 
     /**

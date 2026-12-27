@@ -22,7 +22,8 @@
 
 package frclib.robotcore;
 
-import edu.wpi.first.wpilibj.DriverStation;
+import org.wpilib.driverstation.DriverStationErrors;
+
 import trclib.robotcore.TrcDbgTrace;
 import trclib.robotcore.TrcDbgTrace.MsgLevel;
 
@@ -51,11 +52,11 @@ public class FrcDbgLog implements TrcDbgTrace.DbgLog
     {
         if (level == MsgLevel.WARN)
         {
-            DriverStation.reportWarning(msg, false);
+            DriverStationErrors.reportWarning(msg, false);
         }
         else if (level == MsgLevel.ERR || level == MsgLevel.FATAL)
         {
-            DriverStation.reportError(msg, false);
+            DriverStationErrors.reportError(msg, false);
         }
         else
         {

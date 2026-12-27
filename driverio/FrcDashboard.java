@@ -22,14 +22,15 @@
 
 package frclib.driverio;
 
+import org.wpilib.networktables.NetworkTable;
+import org.wpilib.networktables.NetworkTableEntry;
+import org.wpilib.networktables.NetworkTableInstance;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Set;
 
-import edu.wpi.first.networktables.NetworkTableEntry;
-import edu.wpi.first.util.sendable.Sendable;
-import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import trclib.driverio.TrcDashboard;
 import trclib.robotcore.TrcDbgTrace;
 import trclib.robotcore.TrcRobot;
@@ -38,8 +39,8 @@ import trclib.subsystem.TrcSubsystem;
 import trclib.timer.TrcTimer;
 
 /**
- * This class extends the SmartDashboard class and provides a way to send named
- * data to the Driver Station to be displayed, it also simulates an LCD display
+ * This class provides a way to send named data, through the "TrcDashboard" NetworkTables
+ * table, to the Driver Station to be displayed, it also simulates an LCD display
  * similar to the NXT Mindstorms. The Mindstorms has only 8 lines but this
  * dashboard can support as many lines as the Driver Station can support. By
  * default, we set the number of lines to 16. By changing a constant here, you
@@ -51,6 +52,10 @@ public class FrcDashboard extends TrcDashboard
     private static final String moduleName = FrcDashboard.class.getSimpleName();
     private static final long DASHBOARD_TASK_INTERVAL_MS = 10;      // in msec (100 Hz)
     public static final double DASHBOARD_UPDATE_INTERVAL = 0.2;     // in sec (5 Hz)
+    // Dashboard layouts find the data under this name (e.g. /TrcDashboard/<key>).
+    private static final String TABLE_NAME = "TrcDashboard";
+
+    private static final NetworkTable table = NetworkTableInstance.getDefault().getTable(TABLE_NAME);
 
     private final HashMap<String, StatusUpdate> statusUpdateMap = new HashMap<>();
     private final ArrayList<StatusUpdate> statusUpdateList = new ArrayList<>();
@@ -481,46 +486,6 @@ public class FrcDashboard extends TrcDashboard
     }   //setDefaultStringArray
 
     /**
-     * Returns the value at the specified key.
-     *
-     * @param key the key
-     * @return the value
-     * @throws IllegalArgumentException if the key is null
-     */
-    public Sendable getData(String key)
-    {
-        return SmartDashboard.getData(key);
-    }   //getData
-
-    /**
-     * Maps the specified key to the specified value in this table. The key can
-     * not be null. The value can be retrieved by calling the get method with a
-     * key that is equal to the original key.
-     *
-     * @param key  the key
-     * @param data the value
-     * @throws IllegalArgumentException If key is null
-     */
-    public void putData(String key, Sendable data)
-    {
-        SmartDashboard.putData(key, data);
-    }   //putData
-
-    /**
-     * Maps the specified key (where the key is the name of the
-     * {@link Sendable} to the specified value in this table. The value can
-     * be retrieved by calling the get method with a key that is equal to the
-     * original key.
-     *
-     * @param value the value
-     * @throws IllegalArgumentException If key is null
-     */
-    public void putData(Sendable value)
-    {
-        SmartDashboard.putData(value);
-    }   //putData
-
-    /**
      * Gets the entry for the specified key.
      *
      * @param key the key name
@@ -528,28 +493,28 @@ public class FrcDashboard extends TrcDashboard
      */
     public NetworkTableEntry getEntry(String key)
     {
-        return SmartDashboard.getEntry(key);
+        return table.getEntry(key);
     }   //getEntry
 
     /**
-     * Get the keys stored in the SmartDashboard table of NetworkTables.
+     * Get the keys stored in the TrcDashboard table of NetworkTables.
      *
      * @param types bitmask of types; 0 is treated as a "don't care".
      * @return keys currently in the table
      */
     public Set<String> getKeys(int types)
     {
-        return SmartDashboard.getKeys(types);
+        return table.getKeys(types);
     }   //getKeys
 
     /**
-     * Get the keys stored in the SmartDashboard table of NetworkTables.
+     * Get the keys stored in the TrcDashboard table of NetworkTables.
      *
      * @return keys currently in the table.
      */
     public Set<String> getKeys()
     {
-        return SmartDashboard.getKeys();
+        return table.getKeys();
     }   //getKeys
 
     /**
@@ -560,7 +525,7 @@ public class FrcDashboard extends TrcDashboard
      */
     public boolean containsKey(String key)
     {
-        return SmartDashboard.containsKey(key);
+        return table.containsKey(key);
     }   //containsKey
 
     /**
@@ -571,7 +536,7 @@ public class FrcDashboard extends TrcDashboard
      */
     public void refreshKey(String key, Object defaultValue)
     {
-        SmartDashboard.getEntry(key).setDefaultValue(defaultValue);
+        table.getEntry(key).setDefaultValue(defaultValue);
     }   //refreshKey
 
     /**
@@ -652,14 +617,6 @@ public class FrcDashboard extends TrcDashboard
         return getEntry(key).isPersistent();
     }   //isPersistent
 
-    /**
-     * Puts all sendable data to the dashboard.
-     */
-    public void updateValues()
-    {
-        SmartDashboard.updateValues();
-    }   //updateValues
-
     //
     // Implements TrcDashboard abstract methods.
     //
@@ -685,7 +642,7 @@ public class FrcDashboard extends TrcDashboard
     {
         for (int i = 0; i < display.length; i++)
         {
-            SmartDashboard.putString(String.format(displayKeyFormat, i), display[i]);
+            getEntry(String.format(displayKeyFormat, i)).setString(display[i]);
         }
     }   //refreshDisplay
 
@@ -702,7 +659,7 @@ public class FrcDashboard extends TrcDashboard
         if (lineNum >= 0 && lineNum < display.length)
         {
             display[lineNum] = msg;
-            SmartDashboard.putString(String.format(displayKeyFormat, lineNum), display[lineNum]);
+            getEntry(String.format(displayKeyFormat, lineNum)).setString(display[lineNum]);
         }
     }   //displayPrintf
 
@@ -767,13 +724,13 @@ public class FrcDashboard extends TrcDashboard
     {
         double value = defaultValue;
 
-        if (SmartDashboard.containsKey(key))
+        if (table.containsKey(key))
         {
-            value = SmartDashboard.getNumber(key, defaultValue);
+            value = getEntry(key).getDouble(defaultValue);
         }
         else
         {
-            SmartDashboard.putNumber(key, defaultValue);
+            getEntry(key).setDouble(defaultValue);
         }
 
         return value;
@@ -811,13 +768,13 @@ public class FrcDashboard extends TrcDashboard
     {
         String value = defaultValue;
 
-        if (SmartDashboard.containsKey(key))
+        if (table.containsKey(key))
         {
-            value = SmartDashboard.getString(key, defaultValue);
+            value = getEntry(key).getString(defaultValue);
         }
         else
         {
-            SmartDashboard.putString(key, defaultValue);
+            getEntry(key).setString(defaultValue);
         }
 
         return value;
@@ -855,9 +812,9 @@ public class FrcDashboard extends TrcDashboard
     {
         Object value = defaultValue;
 
-        if (SmartDashboard.containsKey(key))
+        if (table.containsKey(key))
         {
-            value = SmartDashboard.getEntry(key).getValue();
+            value = table.getEntry(key).getValue();
         }
         else
         {

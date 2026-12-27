@@ -22,8 +22,9 @@
 
 package frclib.sensor;
 
-import com.reduxrobotics.sensors.canandmag.Canandmag;
+import com.reduxrobotics.canandmag.Canandmag;
 
+import trclib.robotcore.TrcCANBus;
 import trclib.robotcore.TrcDbgTrace;
 import trclib.sensor.TrcEncoder;
 
@@ -45,11 +46,12 @@ public class FrcCanandmag extends Canandmag implements TrcEncoder
      *
      * @param instanceName specifies the instance name.
      * @param canId specifies the CAN ID of the encoder.
-     * @param canBusName specifies the CAN Bus name the encoder is connected to, set to null for default.
+     * @param canBusName specifies the CAN Bus name the encoder is connected to (e.g. "can_s0"), null for the default
+     *        (TrcCANBus.getDefaultBusName).
      */
     public FrcCanandmag(String instanceName, int canId, String canBusName)
     {
-        super(canId, canBusName != null? canBusName: "halcan");
+        super(canId, TrcCANBus.getCANPort(canBusName));
         this.tracer = new TrcDbgTrace();
         this.instanceName = instanceName;
     }   //FrcCanandmag
@@ -62,9 +64,7 @@ public class FrcCanandmag extends Canandmag implements TrcEncoder
      */
     public FrcCanandmag(String instanceName, int canId)
     {
-        super(canId);
-        this.tracer = new TrcDbgTrace();
-        this.instanceName = instanceName;
+        this(instanceName, canId, null);
     }   //FrcCanandmag
 
     /**
@@ -141,7 +141,7 @@ public class FrcCanandmag extends Canandmag implements TrcEncoder
     @Override
     public double getScaledVelocity()
     {
-        return super.getVelocity() * scale;
+        return sign * super.getVelocity() * scale;
     }   //getScaledVelocity
 
     /**

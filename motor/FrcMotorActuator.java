@@ -20,7 +20,7 @@
  * SOFTWARE.
  */
 
- package frclib.motor;
+package frclib.motor;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -448,15 +448,15 @@ public class FrcMotorActuator
                 motor = new FrcCANTalonFX(motorInfo.name, motorInfo.motorId, motorInfo.canBusName, sensors);
                 motor.resetFactoryDefault();
                 break;
-            
+
             case CanTalonSrx:
-                motor = new FrcCANTalonSRX(motorInfo.name, motorInfo.motorId, sensors);
+                motor = new FrcCANTalonSRX(motorInfo.name, motorInfo.motorId, motorInfo.canBusName, sensors);
                 motor.resetFactoryDefault();
                 break;
 
             case CanSparkMax:
                 motor = new FrcCANSparkMax(
-                    motorInfo.name, motorInfo.motorId,
+                    motorInfo.name, motorInfo.motorId, motorInfo.canBusName,
                     motorInfo.sparkMaxParams != null && motorInfo.sparkMaxParams.brushless,
                     sensors);
                 motor.resetFactoryDefault();

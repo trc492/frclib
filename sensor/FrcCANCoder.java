@@ -28,6 +28,7 @@ import com.ctre.phoenix6.configs.CANcoderConfiguration;
 import com.ctre.phoenix6.hardware.CANcoder;
 import com.ctre.phoenix6.signals.SensorDirectionValue;
 
+import trclib.robotcore.TrcCANBus;
 import trclib.robotcore.TrcDbgTrace;
 import trclib.sensor.TrcEncoder;
 
@@ -48,7 +49,7 @@ public class FrcCANCoder extends CANcoder implements TrcEncoder
     private double scale = 1.0;
     private double offset = 0.0;
     private double zeroOffset = 0.0;
- 
+
     /**
      * Constructor: Creates an instance of the object.
      *
@@ -69,25 +70,13 @@ public class FrcCANCoder extends CANcoder implements TrcEncoder
      *
      * @param instanceName specifies the instance name.
      * @param canId specifies the CAN ID of the CANCoder.
-     * @param canBusName specifies the CAN Bus name the encoder is connected to, set to null for default.
-     *        Possible CAN bus strings are:
-     *                 <ul>
-     *                   <li>"rio" for the native roboRIO CAN bus
-     *                   <li>CANivore name or serial number
-     *                   <li>SocketCAN interface (non-FRC Linux only)
-     *                   <li>"*" for any CANivore seen by the program
-     *                   <li>empty string (default) to select the default for the
-     *                       system:
-     *                   <ul>
-     *                     <li>"rio" on roboRIO
-     *                     <li>"can0" on Linux
-     *                     <li>"*" on Windows
-     *                   </ul>
-     *                 </ul>
+     * @param canBusName specifies the CAN Bus name the encoder is connected to (e.g. "can_s0" or a CANivore name), null
+     *        for the default (TrcCANBus.getDefaultBusName).
      */
     public FrcCANCoder(String instanceName, int canId, String canBusName)
     {
-        this(instanceName, canId, new CANBus(canBusName != null? canBusName: ""));
+        this(
+            instanceName, canId, new CANBus(canBusName != null? canBusName: TrcCANBus.getDefaultBusName()));
     }   //FrcCANCoder
 
     /**
@@ -98,7 +87,7 @@ public class FrcCANCoder extends CANcoder implements TrcEncoder
      */
     public FrcCANCoder(String instanceName, int canId)
     {
-        this(instanceName, canId, new CANBus());
+        this(instanceName, canId, (String) null);
     }   //FrcCANCoder
 
     /**

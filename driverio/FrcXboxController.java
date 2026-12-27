@@ -22,12 +22,14 @@
 
 package frclib.driverio;
 
+import org.wpilib.driverstation.GenericHID.RumbleType;
+import org.wpilib.driverstation.XboxController;
+
 import java.util.HashMap;
 
-import edu.wpi.first.wpilibj.GenericHID.RumbleType;
-import edu.wpi.first.wpilibj.XboxController;
 import trclib.dataprocessor.TrcUtil;
 import trclib.driverio.TrcGameController;
+import trclib.robotcore.TrcDbgTrace;
 import trclib.timer.TrcTimer;
 
 public class FrcXboxController extends TrcGameController
@@ -109,6 +111,13 @@ public class FrcXboxController extends TrcGameController
     {
         super(instanceName, deadbandThreshold);
         this.gamepad = new XboxController(port);
+        // TrcGameController applies the deadband. Turn off the WPILib deadbands, which also rescale the axis values.
+        gamepad.setLeftXDeadband(0.0);
+        gamepad.setLeftYDeadband(0.0);
+        gamepad.setRightXDeadband(0.0);
+        gamepad.setRightYDeadband(0.0);
+        gamepad.setLeftTriggerDeadband(0.0);
+        gamepad.setRightTriggerDeadband(0.0);
         this.rumbleTimer = new TrcTimer(instanceName + ".rumbleTimer");
         if (buttonTypeMap == null)
         {
@@ -131,8 +140,8 @@ public class FrcXboxController extends TrcGameController
             buttonTypeMap.put(GAMEPAD_START, ButtonType.Start);
             buttonTypeMap.put(GAMEPAD_LSTICK_BTN, ButtonType.LeftStickButton);
             buttonTypeMap.put(GAMEPAD_RSTICK_BTN, ButtonType.RightStickButton);
-            super.init();
         }
+        super.init();
     }   //FrcXboxController
 
     /**
@@ -331,7 +340,7 @@ public class FrcXboxController extends TrcGameController
      */
     public double getLeftTrigger(double cubicCoefficient)
     {
-        return adjustAnalogControl(gamepad.getLeftTriggerAxis(), cubicCoefficient);
+        return adjustAnalogControl(gamepad.getLeftTrigger(), cubicCoefficient);
     }   //getLeftTrigger
 
     /**
@@ -343,7 +352,7 @@ public class FrcXboxController extends TrcGameController
      */
     public double getLeftTrigger(boolean doExp)
     {
-        return adjustAnalogControl(gamepad.getLeftTriggerAxis(), doExp);
+        return adjustAnalogControl(gamepad.getLeftTrigger(), doExp);
     }   //getLeftTrigger
 
     /**
@@ -364,7 +373,7 @@ public class FrcXboxController extends TrcGameController
      */
     public double getRightTrigger(double cubicCoefficient)
     {
-        return adjustAnalogControl(gamepad.getRightTriggerAxis(), cubicCoefficient);
+        return adjustAnalogControl(gamepad.getRightTrigger(), cubicCoefficient);
     }   //getRightTrigger
 
     /**
@@ -376,7 +385,7 @@ public class FrcXboxController extends TrcGameController
      */
     public double getRightTrigger(boolean doExp)
     {
-        return adjustAnalogControl(gamepad.getRightTriggerAxis(), doExp);
+        return adjustAnalogControl(gamepad.getRightTrigger(), doExp);
     }   //getRightTrigger
 
     /**
@@ -399,7 +408,7 @@ public class FrcXboxController extends TrcGameController
     public double getTrigger(double cubicCoefficient)
     {
         return adjustAnalogControl(
-            triggerSign*(gamepad.getRightTriggerAxis() - gamepad.getLeftTriggerAxis()), cubicCoefficient);
+            triggerSign*(gamepad.getRightTrigger() - gamepad.getLeftTrigger()), cubicCoefficient);
     }   //getTrigger
 
     /**
@@ -411,7 +420,7 @@ public class FrcXboxController extends TrcGameController
      */
     public double getTrigger(boolean doExp)
     {
-        return adjustAnalogControl(triggerSign*(gamepad.getRightTriggerAxis() - gamepad.getLeftTriggerAxis()), doExp);
+        return adjustAnalogControl(triggerSign*(gamepad.getRightTrigger() - gamepad.getLeftTrigger()), doExp);
     }   //getTrigger
 
     /**
@@ -477,14 +486,20 @@ public class FrcXboxController extends TrcGameController
                 x = getLeftStickY(doExp);
                 y = getRightStickX(doExp);
                 rot = getTrigger(doExp);
-                tracer.traceDebug(instanceName, driveMode + ":x=" + x + ",y=" + y + ",rot=" + rot);
+                if (tracer.isMsgLevelEnabled(TrcDbgTrace.MsgLevel.DEBUG))
+                {
+                    tracer.traceMsg(instanceName, driveMode + ":x=" + x + ",y=" + y + ",rot=" + rot);
+                }
                 break;
 
             case Arcade:
                 x = getLeftStickY(doExp);
                 y = getLeftStickX(doExp);
                 rot = getRightStickX(doExp);
-                tracer.traceDebug(instanceName, driveMode + ":x=" + x + ",y=" + y + ",rot=" + rot);
+                if (tracer.isMsgLevelEnabled(TrcDbgTrace.MsgLevel.DEBUG))
+                {
+                    tracer.traceMsg(instanceName, driveMode + ":x=" + x + ",y=" + y + ",rot=" + rot);
+                }
                 break;
 
             case Tank:
@@ -493,7 +508,10 @@ public class FrcXboxController extends TrcGameController
                 x = (leftPower + rightPower)/2.0;
                 y = 0.0;
                 rot = (rightPower - leftPower)/2.0;
-                tracer.traceDebug(instanceName, driveMode + ":left=" + leftPower + ",right=" + rightPower);
+                if (tracer.isMsgLevelEnabled(TrcDbgTrace.MsgLevel.DEBUG))
+                {
+                    tracer.traceMsg(instanceName, driveMode + ":left=" + leftPower + ",right=" + rightPower);
+                }
                 break;
         }
 
@@ -520,7 +538,10 @@ public class FrcXboxController extends TrcGameController
     public int getButtons()
     {
         int buttons = 0;
-        int pov = gamepad.getPOV();
+        boolean dpadUp = gamepad.getDpadUpButton();
+        boolean dpadDown = gamepad.getDpadDownButton();
+        boolean dpadLeft = gamepad.getDpadLeftButton();
+        boolean dpadRight = gamepad.getDpadRightButton();
 
         buttons |= gamepad.getAButton()? GAMEPAD_A: 0;
         buttons |= gamepad.getBButton()? GAMEPAD_B: 0;
@@ -528,46 +549,32 @@ public class FrcXboxController extends TrcGameController
         buttons |= gamepad.getYButton()? GAMEPAD_Y: 0;
         buttons |= gamepad.getLeftBumperButton()? GAMEPAD_LBUMPER: 0;
         buttons |= gamepad.getRightBumperButton()? GAMEPAD_RBUMPER: 0;
-        buttons |= gamepad.getBackButton()? GAMEPAD_BACK: 0;
-        buttons |= gamepad.getStartButton()? GAMEPAD_START: 0;
+        buttons |= gamepad.getViewButton()? GAMEPAD_BACK: 0;
+        buttons |= gamepad.getMenuButton()? GAMEPAD_START: 0;
         buttons |= gamepad.getLeftStickButton()? GAMEPAD_LSTICK_BTN: 0;
         buttons |= gamepad.getRightStickButton()? GAMEPAD_RSTICK_BTN: 0;
 
-        switch (pov)
+        if (dpadUp)
         {
-            case 0:
-                buttons |= GAMEPAD_DPAD_UP;
-                break;
-
-            case 45:
-                buttons |= GAMEPAD_DPAD_UPRIGHT;
-                break;
-
-            case 90:
-                buttons |= GAMEPAD_DPAD_RIGHT;
-                break;
-
-            case 135:
-                buttons |= GAMEPAD_DPAD_DOWNRIGHT;
-                break;
-
-            case 180:
-                buttons |= GAMEPAD_DPAD_DOWN;
-                break;
-
-            case 225:
-                buttons |= GAMEPAD_DPAD_DOWNLEFT;
-                break;
-
-            case 270:
-                buttons |= GAMEPAD_DPAD_LEFT;
-                break;
-
-            case 315:
-                buttons |= GAMEPAD_DPAD_UPLEFT;
-                break;
+            buttons |= dpadLeft? GAMEPAD_DPAD_UPLEFT: dpadRight? GAMEPAD_DPAD_UPRIGHT: GAMEPAD_DPAD_UP;
         }
-        tracer.traceDebug(instanceName, "buttons=0x" + Integer.toHexString(buttons));
+        else if (dpadDown)
+        {
+            buttons |= dpadLeft? GAMEPAD_DPAD_DOWNLEFT: dpadRight? GAMEPAD_DPAD_DOWNRIGHT: GAMEPAD_DPAD_DOWN;
+        }
+        else if (dpadLeft)
+        {
+            buttons |= GAMEPAD_DPAD_LEFT;
+        }
+        else if (dpadRight)
+        {
+            buttons |= GAMEPAD_DPAD_RIGHT;
+        }
+
+        if (tracer.isMsgLevelEnabled(TrcDbgTrace.MsgLevel.DEBUG))
+        {
+            tracer.traceMsg(instanceName, "buttons=0x" + Integer.toHexString(buttons));
+        }
 
         return buttons;
     }   //getButtons

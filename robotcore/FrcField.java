@@ -22,67 +22,55 @@
 
 package frclib.robotcore;
 
-import java.util.Optional;
+import org.wpilib.fields.Field;
+import org.wpilib.fields.Fields;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.util.UnitConversions;
 
-import edu.wpi.first.apriltag.AprilTagFieldLayout;
-import edu.wpi.first.apriltag.AprilTagFields;
-import edu.wpi.first.math.geometry.Pose3d;
-import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.math.geometry.Translation2d;
-import edu.wpi.first.math.util.Units;
-import trclib.pathdrive.TrcPose2D;
+import trclib.pathdrive.TrcPose2d;
 
+/**
+ * This class provides the field dimensions and the AprilTag poses of the current season's field. The poses are in the
+ * WPILib field frame: the origin is the field center, +X points toward the blue alliance wall, +Y points left when
+ * facing +X, and a positive heading is counterclockwise.
+ */
 public class FrcField
 {
-    private static final AprilTagFieldLayout aprilTagFieldLayout =
-        AprilTagFieldLayout.loadField(AprilTagFields.kDefaultField);
-    private static final double fieldLength = Units.metersToInches(aprilTagFieldLayout.getFieldLength());
-    private static final double fieldWidth = Units.metersToInches(aprilTagFieldLayout.getFieldWidth());
+    private static final Field field = Fields.DEFAULT_FIELD.loadField();
+    private static final double fieldLength = UnitConversions.metersToInches(field.getFieldLength());
+    private static final double fieldWidth = UnitConversions.metersToInches(field.getFieldWidth());
 
     /**
-     * This method returns the AprilTag field layout object.
+     * This method returns the WPILib field object, which has the field dimensions and the AprilTag layout.
      *
-     * @return AprilTag field layout.
+     * @return field object.
      */
-    public static AprilTagFieldLayout getAprilTagFieldLayout()
+    public static Field getField()
     {
-        return aprilTagFieldLayout;
-    }   //getAprilTagFieldLayout
+        return field;
+    }   //getField
 
     /**
      * This method returns the Field Pose3d of the specified AprilTag ID.
      *
      * @param aprilTagId specifies the AprilTag ID to get its field pose.
-     * @return field Pose3d of the specified AprilTag.
+     * @return field Pose3d of the specified AprilTag, null if the field has no such tag.
      */
     public static Pose3d getAprilTagFieldPose3d(int aprilTagId)
     {
-        Optional<Pose3d> aprilTagPoseOptional = aprilTagFieldLayout.getTagPose(aprilTagId);
-        return aprilTagPoseOptional.isPresent()? aprilTagPoseOptional.get(): null;
+        return field.getTagPose(aprilTagId).orElse(null);
     }   //getAprilTagFieldPose3d
 
     /**
-     * This method returns the Field TrcPose2D pose of the specified AprilTag ID.
+     * This method returns the Field TrcPose2d pose of the specified AprilTag ID.
      *
      * @param aprilTagId specifies the AprilTag ID to get its field pose.
-     * @return field pose of the specified AprilTag.
+     * @return field pose of the specified AprilTag, null if the field has no such tag.
      */
-    public static TrcPose2D getAprilTagFieldPose(int aprilTagId)
+    public static TrcPose2d getAprilTagFieldPose(int aprilTagId)
     {
-        TrcPose2D aprilTagFieldPose = null;
         Pose3d aprilTagPose3d = getAprilTagFieldPose3d(aprilTagId);
-
-        if (aprilTagPose3d != null)
-        {
-            Translation2d translation2d = aprilTagPose3d.getTranslation().toTranslation2d();
-            Rotation2d rotation2d = aprilTagPose3d.getRotation().toRotation2d();
-            aprilTagFieldPose = new TrcPose2D(
-                Units.metersToInches(translation2d.getX()),
-                Units.metersToInches(translation2d.getY()),
-                rotation2d.getDegrees());
-        }
-
-        return aprilTagFieldPose;
+        return aprilTagPose3d != null? TrcPose2d.fromPose2d(aprilTagPose3d.toPose2d()): null;
     }   //getAprilTagFieldPose
 
     /**

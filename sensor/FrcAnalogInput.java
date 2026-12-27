@@ -22,8 +22,8 @@
 
 package frclib.sensor;
 
-import edu.wpi.first.wpilibj.AnalogInput;
-import edu.wpi.first.wpilibj.RobotController;
+import org.wpilib.hardware.discrete.AnalogInput;
+
 import trclib.dataprocessor.TrcFilter;
 import trclib.sensor.TrcAnalogInput;
 import trclib.timer.TrcTimer;
@@ -34,25 +34,11 @@ import trclib.timer.TrcTimer;
  */
 public class FrcAnalogInput extends TrcAnalogInput
 {
-    private final boolean powerRailIs3V3;
+    // Smart I/O analog inputs measure 0 to 3.3V.
+    private static final double FULL_SCALE_VOLTAGE = 3.3;
+
     private final AnalogInput sensor;
     private double sensorData;
-
-    /**
-     * Constructor: Creates an instance of the object.
-     *
-     * @param instanceName specifies the instance name.
-     * @param channel specifies the analog input channel.
-     * @param filters specifies an array of filter objects, one for each axis, to filter sensor data. If no filter
-     *                is used, this can be set to null.
-     * @param powerRailIs3V3 specifies true if analog power rail is 3.3V, false if 5V.
-     */
-    public FrcAnalogInput(String instanceName, int channel, TrcFilter[] filters, boolean powerRailIs3V3)
-    {
-        super(instanceName, 1, 0, filters);
-        this.powerRailIs3V3 = powerRailIs3V3;
-        sensor = new AnalogInput(channel);
-    }   //FrcAnalogInput
 
     /**
      * Constructor: Creates an instance of the object.
@@ -64,7 +50,8 @@ public class FrcAnalogInput extends TrcAnalogInput
      */
     public FrcAnalogInput(String instanceName, int channel, TrcFilter[] filters)
     {
-        this(instanceName, channel, filters, false);
+        super(instanceName, 1, 0, filters);
+        sensor = new AnalogInput(channel);
     }   //FrcAnalogInput
 
     /**
@@ -75,7 +62,7 @@ public class FrcAnalogInput extends TrcAnalogInput
      */
     public FrcAnalogInput(String instanceName, int channel)
     {
-        this(instanceName, channel, null, false);
+        this(instanceName, channel, null);
     }   //FrcAnalogInput
 
     /**
@@ -109,8 +96,7 @@ public class FrcAnalogInput extends TrcAnalogInput
         }
         else if (dataType == DataType.NORMALIZED_DATA)
         {
-            double maxVoltage = powerRailIs3V3? RobotController.getVoltage3V3(): RobotController.getVoltage5V();
-            sensorData = sensor.getVoltage()/maxVoltage;
+            sensorData = sensor.getVoltage()/FULL_SCALE_VOLTAGE;
         }
         else
         {

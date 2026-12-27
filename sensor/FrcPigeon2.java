@@ -25,9 +25,7 @@ package frclib.sensor;
 import com.ctre.phoenix6.CANBus;
 import com.ctre.phoenix6.hardware.Pigeon2;
 
-import edu.wpi.first.util.sendable.Sendable;
-import edu.wpi.first.util.sendable.SendableBuilder;
-import edu.wpi.first.util.sendable.SendableRegistry;
+import trclib.robotcore.TrcCANBus;
 import trclib.sensor.TrcGyro;
 import trclib.timer.TrcTimer;
 
@@ -38,17 +36,6 @@ import trclib.timer.TrcTimer;
  */
 public class FrcPigeon2 extends TrcGyro
 {
-    private class GyroInfo implements Sendable
-    {
-        @Override
-        public void initSendable(SendableBuilder builder)
-        {
-            builder.setSmartDashboardType("Pigeon2");
-            builder.addDoubleProperty("Value", () -> getZHeading().value, null);
-        }   //initSendable
-
-    }   //class GyroInfo
-
     public Pigeon2 pigeon;
     private double xSign = 1.0;
     private double ySign = 1.0;
@@ -72,11 +59,13 @@ public class FrcPigeon2 extends TrcGyro
      *
      * @param instanceName specifies the instance name.
      * @param canId specifies the CAN ID of the Pigeon2.
-     * @param canBusName specifies the CAN Bus name the Pigeon2 is connected to, set to null for default.
+     * @param canBusName specifies the CAN Bus name the Pigeon2 is connected to (e.g. "can_s0" or a CANivore name), null
+     *        for the default (TrcCANBus.getDefaultBusName).
      */
     public FrcPigeon2(String instanceName, int canId, String canBusName)
     {
-        this(instanceName, canId, new CANBus(canBusName != null? canBusName: ""));
+        this(
+            instanceName, canId, new CANBus(canBusName != null? canBusName: TrcCANBus.getDefaultBusName()));
     }   //FrcPigeon2
 
     /**
@@ -87,20 +76,8 @@ public class FrcPigeon2 extends TrcGyro
      */
     public FrcPigeon2(String instanceName, int canId)
     {
-        this(instanceName, canId, new CANBus());
+        this(instanceName, canId, (String) null);
     }   //FrcPigeon2
-
-    /**
-     * This method creates a GyroInfo object and returns it.
-     *
-     * @return created GyroInfo object.
-     */
-    public Sendable getGyroSendable()
-    {
-        GyroInfo gyroInfo = new GyroInfo();
-        SendableRegistry.setName(gyroInfo, toString());
-        return gyroInfo;
-    }   //getGyroSendable
 
     //
     // Implements TrcGyro abstract methods.
@@ -141,7 +118,6 @@ public class FrcPigeon2 extends TrcGyro
 
         if (dataType == DataType.ROTATION_RATE)
         {
-            // Pigeon's coordinate system is NWU, so its X axis is our Y axis.
             value = pigeon.getAngularVelocityYWorld().getValueAsDouble();
         }
         else if (dataType == DataType.HEADING)
@@ -299,7 +275,7 @@ public class FrcPigeon2 extends TrcGyro
      */
     public void resetZIntegrator()
     {
-        pigeon.reset();;
+        pigeon.reset();
     }   //resetZIntegrator
 
 }   //class FrcPigeon2

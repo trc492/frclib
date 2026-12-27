@@ -31,9 +31,6 @@ import com.ctre.phoenix.motorcontrol.NeutralMode;
 import com.ctre.phoenix.motorcontrol.SupplyCurrentLimitConfiguration;
 import com.ctre.phoenix.motorcontrol.can.BaseTalon;
 
-import edu.wpi.first.util.sendable.Sendable;
-import edu.wpi.first.util.sendable.SendableBuilder;
-import edu.wpi.first.util.sendable.SendableRegistry;
 import trclib.controller.TrcPidController;
 import trclib.motor.TrcMotor;
 
@@ -42,23 +39,6 @@ public abstract class FrcCANPhoenix5Controller<T extends BaseTalon> extends TrcM
     private static final int PIDSLOT_POSITION = 0;
     private static final int PIDSLOT_VELOCITY = 1;
     private static final int PIDSLOT_CURRENT = 2;
-
-    private class EncoderInfo implements Sendable
-    {
-        @Override
-        public void initSendable(SendableBuilder builder)
-        {
-            if (feedbackDeviceType != FeedbackDevice.QuadEncoder)
-            {
-                throw new IllegalStateException("Only QuadEncoder supported for Shuffleboard!");
-            }
-
-            builder.setSmartDashboardType("Quadrature Encoder");
-            builder.addDoubleProperty("Speed", FrcCANPhoenix5Controller.this::getVelocity, null);
-            builder.addDoubleProperty("Distance", FrcCANPhoenix5Controller.this::getPosition, null);
-            builder.addDoubleProperty("DistancePerCount", () -> 1, null);
-        }   //initSendable
-    }   //class EncoderInfo
 
     public final T motor;
     private FeedbackDevice feedbackDeviceType;
@@ -94,18 +74,6 @@ public abstract class FrcCANPhoenix5Controller<T extends BaseTalon> extends TrcM
     {
         this(instanceName, baseTalon, null);
     }   //FrcCANPhoenix5Controller
-
-    /**
-     * This method creates an EncoderInfo object and returns it.
-     *
-     * @return created GyroInfo object.
-     */
-    public Sendable getEncoderSendable()
-    {
-        EncoderInfo encoderInfo = new EncoderInfo();
-        SendableRegistry.setName(encoderInfo, toString());
-        return encoderInfo;
-    }   //getEncoderSendable
 
     /**
      * This method returns the number of error responses seen from the motor after sending a command.
@@ -202,6 +170,7 @@ public abstract class FrcCANPhoenix5Controller<T extends BaseTalon> extends TrcM
     @Override
     public void resetFactoryDefault()
     {
+        prevPowerLimit = null;
         recordResponseCode("configFactoryDefault", motor.configFactoryDefault());
         readConfig();
     }   //resetFactoryDefault
@@ -589,7 +558,7 @@ public abstract class FrcCANPhoenix5Controller<T extends BaseTalon> extends TrcM
     @Override
     public void setMotorPosition(double position, Double powerLimit, double velocity, double feedForward)
     {
-        if (powerLimit != null && powerLimit != prevPowerLimit)
+        if (powerLimit != null && !powerLimit.equals(prevPowerLimit))
         {
             motor.configClosedLoopPeakOutput(PIDSLOT_POSITION, powerLimit);
             prevPowerLimit = powerLimit;

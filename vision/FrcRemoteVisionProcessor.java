@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import trclib.dataprocessor.TrcUtil;
-import trclib.pathdrive.TrcPose2D;
+import trclib.pathdrive.TrcPose2d;
 import trclib.robotcore.TrcDbgTrace;
 import trclib.robotcore.TrcRobot;
 import trclib.robotcore.TrcTaskMgr;
@@ -68,7 +68,7 @@ public abstract class FrcRemoteVisionProcessor
      * @param targetData specifies the target data from which to get the target pose.
      * @return detected target pose.
      */
-    protected abstract TrcPose2D getTargetPose(TargetData<?> targetData);
+    protected abstract TrcPose2d getTargetPose(TargetData<?> targetData);
 
     private final List<TargetData<?>> frames = new LinkedList<>();
     private final AtomicReference<TargetData<?>> targetData = new AtomicReference<>();
@@ -173,9 +173,9 @@ public abstract class FrcRemoteVisionProcessor
      * @param requireAll If true, require at least numFrames frames to average.
      * @return Average of last numFrames frames, or null if not enough frames and requireAll is true.
      */
-    public TrcPose2D getAveragePose(int numFrames, boolean requireAll)
+    public TrcPose2d getAveragePose(int numFrames, boolean requireAll)
     {
-        TrcPose2D avgPose = null;
+        TrcPose2d avgPose = null;
 
         synchronized (frames)
         {
@@ -185,13 +185,13 @@ public abstract class FrcRemoteVisionProcessor
                 List<TargetData<?>> targets = frames.subList(fromIndex, frames.size());
                 int numFreshFrames = 0;
 
-                avgPose = new TrcPose2D();
+                avgPose = new TrcPose2d();
                 for (TargetData<?> target : targets)
                 {
                     // Only use data if it's fresh.
                     if (isFresh(target))
                     {
-                        TrcPose2D targetPose = getTargetPose(target);
+                        TrcPose2d targetPose = getTargetPose(target);
                         avgPose.x += targetPose.x;
                         avgPose.y += targetPose.y;
                         avgPose.angle += targetPose.angle;
@@ -223,7 +223,7 @@ public abstract class FrcRemoteVisionProcessor
      * @param numFrames How many frames to average.
      * @return The average pose.
      */
-    public TrcPose2D getAveragePose(int numFrames)
+    public TrcPose2d getAveragePose(int numFrames)
     {
         return getAveragePose(numFrames, false);
     }   //getAveragePose
@@ -233,7 +233,7 @@ public abstract class FrcRemoteVisionProcessor
      *
      * @return The average pose. (all attributes averaged)
      */
-    public TrcPose2D getAveragePose()
+    public TrcPose2d getAveragePose()
     {
         return getAveragePose(maxCachedFrames, false);
     }   //getAveragePose
@@ -246,9 +246,9 @@ public abstract class FrcRemoteVisionProcessor
      * @return Median of last numFrames frames, or null if not enough frames and requireAll is true, or if all data
      *         is stale.
      */
-    public TrcPose2D getMedianPose(int numFrames, boolean requireAll)
+    public TrcPose2d getMedianPose(int numFrames, boolean requireAll)
     {
-        TrcPose2D median = null;
+        TrcPose2d median = null;
 
         synchronized (frames)
         {
@@ -260,7 +260,7 @@ public abstract class FrcRemoteVisionProcessor
                 targets = targets.stream().filter(this::isFresh).collect(Collectors.toList());
                 if (!targets.isEmpty())
                 {
-                    median = new TrcPose2D(
+                    median = new TrcPose2d(
                          TrcUtil.median(targets.stream().mapToDouble(e -> getTargetPose(e).x).toArray()),
                          TrcUtil.median(targets.stream().mapToDouble(e -> getTargetPose(e).y).toArray()),
                          TrcUtil.median(frames.stream().mapToDouble(e -> getTargetPose(e).angle).toArray()));

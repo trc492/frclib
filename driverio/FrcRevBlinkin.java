@@ -22,7 +22,8 @@
 
 package frclib.driverio;
 
-import edu.wpi.first.wpilibj.PWM;
+import org.wpilib.hardware.discrete.PWM;
+
 import trclib.driverio.TrcRevBlinkin;
 
 /**
@@ -31,25 +32,26 @@ import trclib.driverio.TrcRevBlinkin;
  */
 public class FrcRevBlinkin extends TrcRevBlinkin
 {
+    // Pulse width range of the REV Blinkin.
+    private static final int MIN_PULSE_WIDTH_US = 999;
+    private static final int MAX_PULSE_WIDTH_US = 2003;
+    private static final int PWM_PERIOD_MS = 5;
     private static final Pattern offPattern = new Pattern("Off", RevLedPattern.SolidBlack);
 
-    private PWM device;
+    private final PWM device;
     private Pattern currPattern = offPattern;
 
     /**
      * Constructor: Create an instance of the object.
      *
      * @param instanceName specifies the instance name.
-     * @param channel      specifies the PWM channel the device is on.
+     * @param channel specifies the Smart I/O channel the device is on.
      */
     public FrcRevBlinkin(String instanceName, int channel)
     {
         super(instanceName);
         device = new PWM(channel);
-        device.setBoundsMicroseconds(2003, 1550, 1500, 1460, 999);
-        device.setPeriodMultiplier(PWM.PeriodMultiplier.k1X);
-        device.setSpeed(0.0);
-        device.setZeroLatch();
+        device.setOutputPeriod(PWM_PERIOD_MS);
         setPattern(currPattern);
     }   //FrcRevBlinkin
 
@@ -76,10 +78,12 @@ public class FrcRevBlinkin extends TrcRevBlinkin
     @Override
     public void setPattern(Pattern pattern)
     {
-        pattern = pattern == null ? offPattern : pattern;
+        pattern = pattern == null? offPattern: pattern;
 
         currPattern = pattern;
-        device.setPosition(((RevLedPattern) pattern.devPattern).value);
+        device.setPulseTimeMicroseconds(
+            MIN_PULSE_WIDTH_US +
+            (int) Math.round(((RevLedPattern) pattern.devPattern).value*(MAX_PULSE_WIDTH_US - MIN_PULSE_WIDTH_US)));
     }   //setPattern
 
 }   //class FrcRevBlinkin

@@ -22,12 +22,14 @@
 
 package frclib.driverio;
 
+import org.wpilib.driverstation.GenericHID;
+import org.wpilib.driverstation.Joystick;
+
 import java.util.HashMap;
 
-import edu.wpi.first.wpilibj.DriverStation;
-import edu.wpi.first.wpilibj.Joystick;
 import trclib.dataprocessor.TrcUtil;
 import trclib.driverio.TrcGameController;
+import trclib.robotcore.TrcDbgTrace;
 
 /**
  * This class implements the platform dependent joystick. It provides monitoring of the joystick buttons. If the
@@ -82,7 +84,7 @@ public class FrcJoystick extends TrcGameController
 
     private static final double DEF_DEADBAND_THRESHOLD = 0.15;
     private static HashMap<Integer, ButtonType> buttonTypeMap = null;
-    private final int port;
+    private static final int NUM_BUTTONS = 12;
     public final Joystick joystick;
     private ButtonEventHandler buttonEventHandler = null;
     private int xSign = 1, ySign = 1, zSign = 1, twistSign = 1;
@@ -97,7 +99,6 @@ public class FrcJoystick extends TrcGameController
     public FrcJoystick(String instanceName, int port, double deadbandThreshold)
     {
         super(instanceName, deadbandThreshold);
-        this.port = port;
         this.joystick = new Joystick(port);
         if (buttonTypeMap == null)
         {
@@ -114,8 +115,8 @@ public class FrcJoystick extends TrcGameController
             buttonTypeMap.put(BUTTON_10, ButtonType.Button10);
             buttonTypeMap.put(BUTTON_11, ButtonType.Button11);
             buttonTypeMap.put(BUTTON_12, ButtonType.Button12);
-            super.init();
         }
+        super.init();
     }   //FrcJoystick
 
     /**
@@ -357,7 +358,10 @@ public class FrcJoystick extends TrcGameController
                 x = getY(doExp);
                 y = getX(doExp);
                 rot = getZ(doExp);
-                tracer.traceDebug(instanceName, driveMode + ":x=" + x + ",y=" + y + ",rot=" + rot);
+                if (tracer.isMsgLevelEnabled(TrcDbgTrace.MsgLevel.DEBUG))
+                {
+                    tracer.traceMsg(instanceName, driveMode + ":x=" + x + ",y=" + y + ",rot=" + rot);
+                }
                 break;
 
             case Holonomic:
@@ -387,8 +391,23 @@ public class FrcJoystick extends TrcGameController
     @Override
     public int getButtons()
     {
-        int buttons = DriverStation.getStickButtons(port);
-        tracer.traceDebug(instanceName, "buttons=0x" + Integer.toHexString(buttons));
+        GenericHID hid = joystick.getHID();
+        // Only read the buttons the joystick has, WPILib reports a warning for the others.
+        long buttonsAvailable = hid.getButtonsAvailable();
+        int buttons = 0;
+
+        for (int i = 0; i < NUM_BUTTONS; i++)
+        {
+            if ((buttonsAvailable & (1L << i)) != 0 && hid.getRawButton(i))
+            {
+                buttons |= 1 << i;
+            }
+        }
+
+        if (tracer.isMsgLevelEnabled(TrcDbgTrace.MsgLevel.DEBUG))
+        {
+            tracer.traceMsg(instanceName, "buttons=0x" + Integer.toHexString(buttons));
+        }
         return buttons;
     }   //getButtons
 

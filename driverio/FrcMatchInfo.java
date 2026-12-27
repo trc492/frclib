@@ -22,12 +22,13 @@
 
 package frclib.driverio;
 
+import org.wpilib.driverstation.Alliance;
+import org.wpilib.driverstation.MatchState;
+import org.wpilib.driverstation.MatchType;
+import org.wpilib.driverstation.RobotState;
+
 import java.util.Date;
 import java.util.Locale;
-
-import edu.wpi.first.wpilibj.DriverStation;
-import edu.wpi.first.wpilibj.DriverStation.Alliance;
-import edu.wpi.first.wpilibj.DriverStation.MatchType;
 
 public class FrcMatchInfo
 {
@@ -62,20 +63,20 @@ public class FrcMatchInfo
     private FrcMatchInfo()
     {
         eventDate = new Date();
-        if (DriverStation.isFMSAttached())
+        if (RobotState.isFMSAttached())
         {
-            eventName = DriverStation.getEventName();
-            matchType = DriverStation.getMatchType();
-            matchNumber = DriverStation.getMatchNumber();
-            replayNumber = DriverStation.getReplayNumber();
-            alliance = DriverStation.getAlliance().isPresent()? DriverStation.getAlliance().get(): null;
-            location = DriverStation.getLocation().isPresent()? DriverStation.getLocation().getAsInt(): null;
-            gameSpecificMessage = DriverStation.getGameSpecificMessage();
+            eventName = MatchState.getEventName();
+            matchType = MatchState.getMatchType();
+            matchNumber = MatchState.getMatchNumber();
+            replayNumber = MatchState.getReplayNumber();
+            alliance = MatchState.getAlliance().orElse(null);
+            location = MatchState.getLocation().isPresent()? MatchState.getLocation().getAsInt(): null;
+            gameSpecificMessage = MatchState.getGameData().orElse("");
         }
         else
         {
             eventName = null;
-            matchType = MatchType.None;
+            matchType = MatchType.NONE;
             matchNumber = 0;
             replayNumber = 0;
             alliance = null;

@@ -26,6 +26,7 @@ import com.ctre.phoenix6.CANBus;
 import com.ctre.phoenix6.hardware.TalonFX;
 
 import trclib.motor.TrcMotor;
+import trclib.robotcore.TrcCANBus;
 
 public class FrcCANTalonFX extends FrcCANPhoenix6Controller<TalonFX>
 {
@@ -34,12 +35,16 @@ public class FrcCANTalonFX extends FrcCANPhoenix6Controller<TalonFX>
      *
      * @param instanceName specifies the instance name.
      * @param canId specifies the CAN ID of the device.
-     * @param canBusName specifies the CAN Bus name the motor is connected to, set to null for default.
+     * @param canBusName specifies the CAN Bus name the motor is connected to (e.g. "can_s0" or a CANivore name), null
+     *        for the default (TrcCANBus.getDefaultBusName).
      * @param sensors specifies external sensors, can be null if none.
      */
     public FrcCANTalonFX(String instanceName, int canId, String canBusName, TrcMotor.ExternalSensors sensors)
     {
-        super(instanceName, new TalonFX(canId, new CANBus(canBusName != null? canBusName: "")), sensors);
+        super(
+            instanceName,
+            new TalonFX(canId, new CANBus(canBusName != null? canBusName: TrcCANBus.getDefaultBusName())),
+            sensors);
     }   //FrcCANTalonFX
 
     /**
@@ -51,7 +56,7 @@ public class FrcCANTalonFX extends FrcCANPhoenix6Controller<TalonFX>
      */
     public FrcCANTalonFX(String instanceName, int canId, TrcMotor.ExternalSensors sensors)
     {
-        super(instanceName, new TalonFX(canId), sensors);
+        this(instanceName, canId, null, sensors);
     }   //FrcCANTalonFX
 
     /**
@@ -62,7 +67,7 @@ public class FrcCANTalonFX extends FrcCANPhoenix6Controller<TalonFX>
      */
     public FrcCANTalonFX(String instanceName, int canId)
     {
-        this(instanceName, canId, null);
+        this(instanceName, canId, null, null);
     }   //FrcCANTalonFX
 
 }   //class FrcCANTalonFX

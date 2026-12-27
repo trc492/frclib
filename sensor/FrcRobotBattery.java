@@ -22,7 +22,8 @@
 
 package frclib.sensor;
 
-import edu.wpi.first.wpilibj.PowerDistribution.ModuleType;
+import org.wpilib.hardware.power.PowerDistribution.ModuleType;
+
 import trclib.sensor.TrcRobotBattery;
 
 /**
@@ -48,10 +49,13 @@ public class FrcRobotBattery extends TrcRobotBattery
      * Constructor: Creates an instance of the object.
      *
      * @param canId specifies the CAN ID of the PDP.
+     * @param canBusName specifies the CAN Bus name the PDP is connected to (e.g. "can_s0"), null for the default
+     *        (TrcCANBus.getDefaultBusName).
+     * @param moduleType specifies the module type (CTRE or REV).
      */
-    public FrcRobotBattery(int canId, ModuleType moduleType)
+    public FrcRobotBattery(int canId, String canBusName, ModuleType moduleType)
     {
-        this(new FrcPdp(canId, moduleType));
+        this(new FrcPdp(canId, canBusName, moduleType));
     }   //FrcRobotBattery
 
     //

@@ -29,8 +29,8 @@ import com.revrobotics.ResetMode;
 import com.revrobotics.spark.ClosedLoopSlot;
 import com.revrobotics.spark.FeedbackSensor;
 import com.revrobotics.spark.SparkAbsoluteEncoder;
-import com.revrobotics.spark.SparkBase.ControlType;
 import com.revrobotics.spark.SparkClosedLoopController;
+import com.revrobotics.spark.SparkLowLevel.ControlType;
 import com.revrobotics.spark.SparkLowLevel.MotorType;
 import com.revrobotics.spark.SparkMax;
 import com.revrobotics.spark.config.SparkMaxConfig;
@@ -40,6 +40,7 @@ import com.revrobotics.spark.config.SparkBaseConfig.IdleMode;
 
 import trclib.controller.TrcPidController;
 import trclib.motor.TrcMotor;
+import trclib.robotcore.TrcCANBus;
 
 /**
  * This class implements a SparkMAX motor controller by REV robototics. It extends the TrcMotor class and
@@ -93,13 +94,17 @@ public class FrcCANSparkMax extends TrcMotor
      *
      * @param instanceName specifies the instance name.
      * @param canId specifies the CAN ID of the device.
+     * @param canBusName specifies the CAN Bus name the motor is connected to (e.g. "can_s0"), null for the default
+     *        (TrcCANBus.getDefaultBusName).
      * @param brushless specifies true if the motor is brushless, false otherwise.
      * @param sensors specifies external sensors, can be null if none.
      */
-    public FrcCANSparkMax(String instanceName, int canId, boolean brushless, TrcMotor.ExternalSensors sensors)
+    public FrcCANSparkMax(
+        String instanceName, int canId, String canBusName, boolean brushless, TrcMotor.ExternalSensors sensors)
     {
         super(instanceName, sensors);
-        motor = new SparkMax(canId, brushless? MotorType.kBrushless: MotorType.kBrushed);
+        motor = new SparkMax(
+            TrcCANBus.getCANPort(canBusName), canId, brushless? MotorType.kBrushless: MotorType.kBrushed);
         pidCtrl = motor.getClosedLoopController();
         initConfig();
     }   //FrcCANSparkMax
@@ -113,7 +118,7 @@ public class FrcCANSparkMax extends TrcMotor
      */
     public FrcCANSparkMax(String instanceName, int canId, boolean brushless)
     {
-        this(instanceName, canId, brushless, null);
+        this(instanceName, canId, null, brushless, null);
     }   //FrcCANSparkMax
 
     /**
@@ -168,22 +173,21 @@ public class FrcCANSparkMax extends TrcMotor
     }   //recordResponseCode
 
     /**
-     * This method enables the absolute encoder support of the SparkMax and provides the configuration parameters.
+     * This method enables the absolute encoder support of the SparkMax and provides the configuration parameters. The
+     * position is in rotations. Use setPositionSensorScaleAndOffset to scale it to other units.
      *
      * @param inverted specifies true to invert the direction of the encoder.
-     * @param scale specifies the unit scale of the encoder.
-     * @param zeroOffset specifies the zero point offset, can be null if not provided.
+     * @param zeroOffset specifies the reading of the encoder at the zero position in rotations (0.0 to less than 1.0),
+     *        without zero offset and not inverted, can be null if not provided.
      */
-    public void enableAbsoluteEncoder(boolean inverted, double scale, Double zeroOffset)
+    public void enableAbsoluteEncoder(boolean inverted, Double zeroOffset)
     {
         tracer.traceInfo(
-            instanceName, "enableAbsoluteEncoder(inverted=%s, scale=%f, zeroOffset=%s)",
-            inverted, scale, zeroOffset);
+            instanceName, "enableAbsoluteEncoder(inverted=%s, zeroOffset=%s)", inverted, zeroOffset);
 
         relativeEncoder = null;
         absoluteEncoder = motor.getAbsoluteEncoder();
         config.absoluteEncoder.inverted(inverted);
-        config.absoluteEncoder.positionConversionFactor(scale);
         if (zeroOffset != null)
         {
             config.absoluteEncoder.zeroOffset(zeroOffset);
@@ -251,6 +255,7 @@ public class FrcCANSparkMax extends TrcMotor
     @Override
     public void resetFactoryDefault()
     {
+        prevPowerLimit = null;
         initConfig();
         recordResponseCode(
             "resetFactoryDefault",
@@ -265,7 +270,7 @@ public class FrcCANSparkMax extends TrcMotor
     @Override
     public double getBusVoltage()
     {
-        return motor.getBusVoltage();
+        return motor.getBusVoltage().get();
     }   //getBusVoltage
 
     /**
@@ -465,7 +470,7 @@ public class FrcCANSparkMax extends TrcMotor
     @Override
     public boolean isMotorRevLimitSwitchActive()
     {
-        return motor.getReverseLimitSwitch().isPressed();
+        return motor.getReverseLimitSwitch().isPressed().get();
     }   //isMotorRevLimitSwitchActive
 
     /**
@@ -476,7 +481,7 @@ public class FrcCANSparkMax extends TrcMotor
     @Override
     public boolean isMotorFwdLimitSwitchActive()
     {
-        return motor.getForwardLimitSwitch().isPressed();
+        return motor.getForwardLimitSwitch().isPressed().get();
     }   //isMotorFwdLimitSwitchActive
 
     /**
@@ -578,7 +583,14 @@ public class FrcCANSparkMax extends TrcMotor
             // Only relative encoder allows reset its position.
             if (absoluteEncoder != null)
             {
-                config.absoluteEncoder.zeroOffset(absoluteEncoder.getPosition());
+                // Move the zero offset in use by the difference between the current and the new position. The offset
+                // is for an encoder that is not inverted, so an inverted one moves it the other way.
+                double positionChange = absoluteEncoder.getPosition().get() - position;
+                double newOffset = motor.configAccessor.absoluteEncoder.getZeroOffset() +
+                                   (motor.configAccessor.absoluteEncoder.getInverted()?
+                                        -positionChange: positionChange);
+                // The offset must be at least 0 and less than 1 rotation.
+                config.absoluteEncoder.zeroOffset(newOffset - Math.floor(newOffset));
                 recordResponseCode(
                     "absEncoderReset",
                     motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
@@ -636,7 +648,7 @@ public class FrcCANSparkMax extends TrcMotor
     @Override
     public void setMotorPower(double power)
     {
-        motor.set(power);
+        motor.setThrottle(power);
     }   //setMotorPower
 
     /**
@@ -648,7 +660,7 @@ public class FrcCANSparkMax extends TrcMotor
     public double getMotorPower()
     {
         // Motor power might have changed by closed loop controls, so get it directly from the motor.
-        return motor.getAppliedOutput();
+        return motor.getAppliedOutput().get();
     }   //getMotorPower
 
     /**
@@ -675,7 +687,8 @@ public class FrcCANSparkMax extends TrcMotor
     @Override
     public double getMotorVelocity()
     {
-        return (relativeEncoder != null? relativeEncoder.getVelocity(): absoluteEncoder.getVelocity()) / 60.0;
+        return (relativeEncoder != null?
+            relativeEncoder.getVelocity().get(): absoluteEncoder.getVelocity().get()) / 60.0;
     }   //getMotorVelocity
 
     /**
@@ -692,7 +705,7 @@ public class FrcCANSparkMax extends TrcMotor
     @Override
     public void setMotorPosition(double position, Double powerLimit, double velocity, double feedForward)
     {
-        if (powerLimit != null && powerLimit != prevPowerLimit)
+        if (powerLimit != null && !powerLimit.equals(prevPowerLimit))
         {
             config.closedLoop.outputRange(-powerLimit, powerLimit, PIDSLOT_POSITION);
             recordResponseCode(
@@ -712,7 +725,7 @@ public class FrcCANSparkMax extends TrcMotor
      */
     private double getRawMotorPosition()
     {
-        return relativeEncoder != null? relativeEncoder.getPosition(): absoluteEncoder.getPosition();
+        return relativeEncoder != null? relativeEncoder.getPosition().get(): absoluteEncoder.getPosition().get();
     }   //getRawMotorPosition
 
     /**
@@ -745,7 +758,7 @@ public class FrcCANSparkMax extends TrcMotor
     @Override
     public double getMotorCurrent()
     {
-        return motor.getOutputCurrent();
+        return motor.getOutputCurrent().get();
     }   //getMotorCurrent
 
     /**

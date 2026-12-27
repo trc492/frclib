@@ -22,17 +22,24 @@
 
 package frclib.motor;
 
-import edu.wpi.first.wpilibj.Servo;
+import org.wpilib.hardware.discrete.PWM;
+
+import trclib.dataprocessor.TrcUtil;
 import trclib.motor.TrcServo;
 
 /**
- * This class implements an FRC specific servo motor that connects to a specified PWM channel on the RoboRIO.
- * This class extends TrcServo and is implementing the abstract methods required by TrcServo.
+ * This class implements an FRC specific servo motor that connects to a specified Smart I/O channel. This class extends
+ * TrcServo and is implementing the abstract methods required by TrcServo. Smart I/O provides only the signal: it cannot
+ * supply the voltage and current a servo needs, so the servo must be powered separately.
  */
-
- public class FrcServo extends TrcServo
+public class FrcServo extends TrcServo
 {
-    private final Servo servo;
+    // Pulse width range of the servo.
+    private static final int MIN_PULSE_WIDTH_US = 600;
+    private static final int MAX_PULSE_WIDTH_US = 2400;
+    private static final int PWM_PERIOD_MS = 20;
+
+    private final PWM servo;
     private boolean inverted = false;
     private double logicalPos = 0.0;
 
@@ -46,7 +53,8 @@ import trclib.motor.TrcServo;
     public FrcServo(String instanceName, int pwmChannel, TrcServo.Params params)
     {
         super(instanceName, params);
-        this.servo = new Servo(pwmChannel);
+        this.servo = new PWM(pwmChannel);
+        this.servo.setOutputPeriod(PWM_PERIOD_MS);
     }   //FrcServo
 
     /**
@@ -95,7 +103,9 @@ import trclib.motor.TrcServo;
     public void setLogicalPosition(double position)
     {
         this.logicalPos = inverted? 1.0 - position: position;
-        servo.set(logicalPos);
+        servo.setPulseTimeMicroseconds(
+            MIN_PULSE_WIDTH_US +
+            (int) Math.round(TrcUtil.clipRange(logicalPos, 0.0, 1.0)*(MAX_PULSE_WIDTH_US - MIN_PULSE_WIDTH_US)));
     }   //setLogicalPosition
 
     /**

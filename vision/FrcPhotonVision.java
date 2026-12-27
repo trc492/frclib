@@ -30,6 +30,16 @@ import org.photonvision.PhotonUtils;
 import org.photonvision.targeting.MultiTargetPNPResult;
 import org.photonvision.targeting.PhotonPipelineResult;
 import org.photonvision.targeting.PhotonTrackedTarget;
+import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.math.geometry.Transform2d;
+import org.wpilib.math.geometry.Transform3d;
+import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.math.geometry.Translation3d;
+import org.wpilib.math.util.UnitConversions;
+import org.wpilib.system.Timer;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -37,20 +47,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
-import edu.wpi.first.math.geometry.Pose2d;
-import edu.wpi.first.math.geometry.Pose3d;
-import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.math.geometry.Rotation3d;
-import edu.wpi.first.math.geometry.Transform2d;
-import edu.wpi.first.math.geometry.Transform3d;
-import edu.wpi.first.math.geometry.Translation2d;
-import edu.wpi.first.math.geometry.Translation3d;
-import edu.wpi.first.math.util.Units;
-import edu.wpi.first.wpilibj.RobotController;
-import edu.wpi.first.wpilibj.Timer;
+import frclib.drivebase.FrcSwerveDrive;
 import frclib.robotcore.FrcField;
 import trclib.dataprocessor.TrcUtil;
-import trclib.pathdrive.TrcPose2D;
+import trclib.pathdrive.TrcPose2d;
 import trclib.robotcore.TrcDbgTrace;
 import trclib.timer.TrcTimer;
 import trclib.vision.TrcVision;
@@ -59,7 +59,7 @@ import trclib.vision.TrcVisionPerformanceMetrics;
 /**
  * This class implements vision detection using PhotonLib extending PhotonCamera.
  */
-public class FrcPhotonVision extends PhotonCamera
+public class FrcPhotonVision extends PhotonCamera implements FrcSwerveDrive.VisionMeasurementSource
 {
     /**
      * This class encapsulates info of a detected target. It extends TrcVision.TargetInfo so the target can be used by
@@ -82,7 +82,7 @@ public class FrcPhotonVision extends PhotonCamera
          * @param robotPose specifies the estimated robot field pose, null if not available.
          */
         public TargetInfo(
-            PhotonPipelineResult result, PhotonTrackedTarget target, Transform3d robotToCamera, TrcPose2D robotPose)
+            PhotonPipelineResult result, PhotonTrackedTarget target, Transform3d robotToCamera, TrcPose2d robotPose)
         {
             super(target.getFiducialId() >= 0? Integer.toString(target.getFiducialId()): "Object",
                   FrcPhotonVision.this.cameraInfo, null);
@@ -136,7 +136,7 @@ public class FrcPhotonVision extends PhotonCamera
          * @param transform specifies the transform to be added to the detected target.
          * @return 2D pose of the new target projected on the ground.
          */
-        public TrcPose2D addTransformToTarget(
+        public TrcPose2d addTransformToTarget(
             PhotonTrackedTarget target, Transform3d robotToCam, Transform3d transform)
         {
             return FrcPhotonVision.this.getTargetPose(
@@ -176,7 +176,7 @@ public class FrcPhotonVision extends PhotonCamera
          * @return robot field pose, null if not available.
          */
         @Override
-        public TrcPose2D getRobotPose()
+        public TrcPose2d getRobotPose()
         {
             return robotPose != null? robotPose.clone(): null;
         }   //getRobotPose
@@ -188,7 +188,7 @@ public class FrcPhotonVision extends PhotonCamera
          * @return target pose relative to the camera, null if not available.
          */
         @Override
-        public TrcPose2D getTargetPose()
+        public TrcPose2d getTargetPose()
         {
             return targetPose2d != null? targetPose2d.clone(): null;
         }   //getTargetPose
@@ -282,15 +282,14 @@ public class FrcPhotonVision extends PhotonCamera
         }   //getRotatedRectVertices
 
         /**
-         * This method returns the age of the frame of this detection, on the FPGA clock that PhotonLib timestamps
-         * use.
+         * This method returns the age of the frame of this detection, on the clock that PhotonLib timestamps use.
          *
          * @return frame age in seconds.
          */
         @Override
         public double getFrameAge()
         {
-            return Timer.getFPGATimestamp() - timestamp;
+            return Timer.getTimestamp() - timestamp;
         }   //getFrameAge
 
     }   //class TargetInfo
@@ -364,14 +363,14 @@ public class FrcPhotonVision extends PhotonCamera
         this.cameraInfo = camInfo;
         this.targetGroundOffset = targetGroundOffset;
         this.cameraLocation = cameraLocation;
-        // The TRC robot frame and TrcPose3D angles match WPILib's: only inches/degrees to meters/radians.
+        // The TRC robot frame and TrcPose3d angles match WPILib's: only inches/degrees to meters/radians.
         this.robotToCamera = new Transform3d(
-            new Translation3d(Units.inchesToMeters(camInfo.camPose.x),
-                              Units.inchesToMeters(camInfo.camPose.y),
-                              Units.inchesToMeters(camInfo.camPose.z)),
-            new Rotation3d(Units.degreesToRadians(camInfo.camPose.roll),
-                           Units.degreesToRadians(camInfo.camPose.pitch),
-                           Units.degreesToRadians(camInfo.camPose.yaw)));
+            new Translation3d(UnitConversions.inchesToMeters(camInfo.camPose.x),
+                              UnitConversions.inchesToMeters(camInfo.camPose.y),
+                              UnitConversions.inchesToMeters(camInfo.camPose.z)),
+            new Rotation3d(UnitConversions.degreesToRadians(camInfo.camPose.roll),
+                           UnitConversions.degreesToRadians(camInfo.camPose.pitch),
+                           UnitConversions.degreesToRadians(camInfo.camPose.yaw)));
     }   //FrcPhotonVision
 
     /**
@@ -424,29 +423,29 @@ public class FrcPhotonVision extends PhotonCamera
     }   //printPerformanceMetrics
 
     /**
-     * This method projects a given tanslation and rotation transform a TrcPose2D on the ground.
+     * This method projects a given tanslation and rotation transform a TrcPose2d on the ground.
      *
      * @param translation specifies the translation in 3D.
      * @param rotation specifies the rotation in 3D.
      * @return projected pose on the ground.
      */
-    public static TrcPose2D projectTo2d(Translation3d translation, Rotation3d rotation)
+    public static TrcPose2d projectTo2d(Translation3d translation, Rotation3d rotation)
     {
         Translation2d translation2d = translation.toTranslation2d();
         Rotation2d rotation2d = rotation.toRotation2d();
-        return new TrcPose2D(
-            Units.metersToInches(translation2d.getX()),
-            Units.metersToInches(translation2d.getY()),
+        return new TrcPose2d(
+            UnitConversions.metersToInches(translation2d.getX()),
+            UnitConversions.metersToInches(translation2d.getY()),
             rotation2d.getDegrees());
     }   //projectTo2d
 
     /**
-     * This method projects a Pose3d to a TrcPose2D on the ground.
+     * This method projects a Pose3d to a TrcPose2d on the ground.
      *
      * @param pose specifies the pose in 3D.
      * @return projected pose on the ground.
      */
-    public static TrcPose2D projectPose3dTo2d(Pose3d pose3d)
+    public static TrcPose2d projectPose3dTo2d(Pose3d pose3d)
     {
         return projectTo2d(pose3d.getTranslation(), pose3d.getRotation());
     }   //projectPose3dTo2d
@@ -457,9 +456,9 @@ public class FrcPhotonVision extends PhotonCamera
     //  * @param aprilTagId sepcifies the AprilTag ID to retrieve its field location.
     //  * @return 2D location of the AprilTag.
     //  */
-    // public static TrcPose2D getAprilTagFieldPose(int aprilTagId)
+    // public static TrcPose2d getAprilTagFieldPose(int aprilTagId)
     // {
-    //     TrcPose2D aprilTagFieldPose = projectPose3dTo2d(getAprilTagFieldPose3d(aprilTagId, null));
+    //     TrcPose2d aprilTagFieldPose = projectPose3dTo2d(getAprilTagFieldPose3d(aprilTagId, null));
     //     aprilTagFieldPose.angle += 180.0;
     //     aprilTagFieldPose.angle %= 360.0;
     //     return aprilTagFieldPose;
@@ -475,9 +474,9 @@ public class FrcPhotonVision extends PhotonCamera
      * @param robotToCam specifies the Transform3d of the camera position on the robot.
      * @return target pose from the camera.
      */
-    private TrcPose2D getTargetPose(PhotonTrackedTarget target, Transform3d camToTarget, Transform3d robotToCam)
+    private TrcPose2d getTargetPose(PhotonTrackedTarget target, Transform3d camToTarget, Transform3d robotToCam)
     {
-        TrcPose2D targetPose = null;
+        TrcPose2d targetPose = null;
 
         if (camToTarget.getX() != 0.0 || camToTarget.getY() != 0.0 || camToTarget.getZ() != 0.0)
         {
@@ -498,22 +497,22 @@ public class FrcPhotonVision extends PhotonCamera
                 Vector3D.crossProduct(tagXAxis, robotForward).getNorm(),
                 Vector3D.dotProduct(tagXAxis, robotForward));
             angle *= Math.signum(tagXAxis.dotProduct(new Vector3D(0, 1, 0)));
-            double deltaX = Units.metersToInches(camToTargetTranslation.getX());
-            double deltaY = Units.metersToInches(camToTargetTranslation.getY());
-            targetPose = new TrcPose2D(deltaX, deltaY, -Units.radiansToDegrees(angle));
+            double deltaX = UnitConversions.metersToInches(camToTargetTranslation.getX());
+            double deltaY = UnitConversions.metersToInches(camToTargetTranslation.getY());
+            targetPose = new TrcPose2d(deltaX, deltaY, -UnitConversions.radiansToDegrees(angle));
         }
         else
         {
             // Use PhotonVision 2D model.
             double camPitchRadians = -robotToCam.getRotation().getY();
-            double targetPitchRadians = Units.degreesToRadians(target.getPitch());
+            double targetPitchRadians = UnitConversions.degreesToRadians(target.getPitch());
             // PhotonVision yaw is positive to the right (clockwise).
-            double targetBearingRadians = -Units.degreesToRadians(target.getYaw());
+            double targetBearingRadians = -UnitConversions.degreesToRadians(target.getYaw());
             double targetDistanceInches =
-                (targetGroundOffset.getOffset(target) - Units.metersToInches(robotToCam.getZ())) /
+                (targetGroundOffset.getOffset(target) - UnitConversions.metersToInches(robotToCam.getZ())) /
                 Math.tan(camPitchRadians + targetPitchRadians);
             // The 2D model gives no target orientation.
-            targetPose = new TrcPose2D(
+            targetPose = new TrcPose2d(
                 targetDistanceInches * Math.cos(targetBearingRadians),
                 targetDistanceInches * Math.sin(targetBearingRadians),
                 0.0);
@@ -605,7 +604,7 @@ public class FrcPhotonVision extends PhotonCamera
 
                 tracer.traceDebug(
                     instanceName, "[%d]: timestamp=%.6f, latency=%.6f, numTargets=%d",
-                    i, timestamp, Timer.getFPGATimestamp() - timestamp, targets.size());
+                    i, timestamp, Timer.getTimestamp() - timestamp, targets.size());
                 for (PhotonTrackedTarget target: targets)
                 {
                     int targetId = target.getFiducialId();
@@ -676,9 +675,9 @@ public class FrcPhotonVision extends PhotonCamera
      * @param robotToCamera specifies the Transform3d position of the camera from the robot center.
      * @return absolute robot field position, can be null if not provided.
      */
-    public TrcPose2D getRobotEstimatedPose(PhotonTrackedTarget target, Transform3d robotToCamera)
+    public TrcPose2d getRobotEstimatedPose(PhotonTrackedTarget target, Transform3d robotToCamera)
     {
-        TrcPose2D robotPose = null;
+        TrcPose2d robotPose = null;
         Pose3d aprilTagPose3d = FrcField.getAprilTagFieldPose3d(target.fiducialId);
 
         if (aprilTagPose3d != null)
@@ -687,9 +686,9 @@ public class FrcPhotonVision extends PhotonCamera
                 target.getBestCameraToTarget(), aprilTagPose3d, robotToCamera.inverse());
             Transform2d fieldToRobot2d = new Transform2d(
                 robotPose3d.getTranslation().toTranslation2d(), robotPose3d.getRotation().toRotation2d());
-            robotPose = new TrcPose2D(
-                Units.metersToInches(fieldToRobot2d.getX()),
-                Units.metersToInches(fieldToRobot2d.getY()),
+            robotPose = new TrcPose2d(
+                UnitConversions.metersToInches(fieldToRobot2d.getX()),
+                UnitConversions.metersToInches(fieldToRobot2d.getY()),
                 fieldToRobot2d.getRotation().getDegrees());
             tracer.traceDebug(instanceName, "EstimatedRobotPose[%d]=%s", target.fiducialId, robotPose);
         }
@@ -720,8 +719,8 @@ public class FrcPhotonVision extends PhotonCamera
         {
             String msg = e.getMessage();
             tracer.traceErr(
-                instanceName, "[fpgaTime=%d] PhotonVision.getAllUnreadResults threw an exception.\n%s",
-                RobotController.getFPGATime(), msg);
+                instanceName, "[time=%.6f] PhotonVision.getAllUnreadResults threw an exception.\n%s",
+                Timer.getTimestamp(), msg);
             TrcDbgTrace.printExceptionStack(e);
             // FrcRobot.delayCrash(3.0, msg);
             return null;
@@ -756,7 +755,7 @@ public class FrcPhotonVision extends PhotonCamera
      * @param robotToCamera specifies the Transform3d position of the camera from the robot center.
      * @return absolute robot field position, can be null if not provided.
      */
-    public TrcPose2D getRobotEstimatedPose(Transform3d robotToCamera)
+    public TrcPose2d getRobotEstimatedPose(Transform3d robotToCamera)
     {
         RobotEstimatedInfo robotEstimatedInfo = getRobotEstimatedInfo(robotToCamera);
         return robotEstimatedInfo != null?
@@ -773,14 +772,14 @@ public class FrcPhotonVision extends PhotonCamera
      * @param robotToCamera specifies the camera's position on the robot.
      * @return robot's field position.
      */
-    public TrcPose2D getRobotPoseFromAprilTagFieldPose(
+    public TrcPose2d getRobotPoseFromAprilTagFieldPose(
         Pose3d aprilTagFieldPose3d, Transform3d cameraToTarget, Transform3d robotToCamera)
     {
         Pose2d robotPose2d =
             aprilTagFieldPose3d.transformBy(cameraToTarget.inverse()).transformBy(robotToCamera.inverse()).toPose2d();
 
-        return new TrcPose2D(
-            Units.metersToInches(robotPose2d.getX()), Units.metersToInches(robotPose2d.getY()),
+        return new TrcPose2d(
+            UnitConversions.metersToInches(robotPose2d.getX()), UnitConversions.metersToInches(robotPose2d.getY()),
             robotPose2d.getRotation().getDegrees());
     }   //getRobotPoseFromAprilTagFieldPose
 
@@ -793,17 +792,52 @@ public class FrcPhotonVision extends PhotonCamera
      * @param angleOffset specifies the angle offset in degrees.
      * @return calculated target pose.
      */
-    public TrcPose2D getTargetPoseOffsetFromAprilTag(
+    public TrcPose2d getTargetPoseOffsetFromAprilTag(
         Pose3d aprilTagFieldPose3d, double xOffset, double yOffset, double angleOffset)
     {
         // TODO: Need to be debugged.
         Transform2d offset = new Transform2d(
-            new Translation2d(Units.inchesToMeters(xOffset), Units.inchesToMeters(yOffset)),
-            new Rotation2d(Units.degreesToRadians(angleOffset)));
+            new Translation2d(UnitConversions.inchesToMeters(xOffset), UnitConversions.inchesToMeters(yOffset)),
+            new Rotation2d(UnitConversions.degreesToRadians(angleOffset)));
         Pose2d targetPose2d = aprilTagFieldPose3d.toPose2d().transformBy(offset);
-        return new TrcPose2D(
-            Units.metersToInches(targetPose2d.getX()), Units.metersToInches(targetPose2d.getY()),
+        return new TrcPose2d(
+            UnitConversions.metersToInches(targetPose2d.getX()), UnitConversions.metersToInches(targetPose2d.getY()),
             targetPose2d.getRotation().getDegrees() - 180.0);
     }   //getTargetPoseOffsetFromAprilTag
+
+    //
+    // Implements FrcSwerveDrive.VisionMeasurementSource interface.
+    //
+
+    /**
+     * This method returns the robot pose measured from the AprilTags in the latest unread frame.
+     *
+     * @return vision measurement, null if there is no new frame or its robot pose is not available.
+     */
+    @Override
+    public FrcSwerveDrive.VisionMeasurement getVisionMeasurement()
+    {
+        RobotEstimatedInfo info = getRobotEstimatedInfo(getRobotToCamera());
+        if (info == null) return null;
+
+        List<PhotonTrackedTarget> targets = info.pipelineResult.getTargets();
+        if (targets.isEmpty()) return null;
+
+        double totalDistance = 0.0;
+        for (PhotonTrackedTarget target: targets)
+        {
+            totalDistance += target.getBestCameraToTarget().getTranslation().getNorm();
+        }
+
+        PhotonTrackedTarget bestTarget = info.pipelineResult.getBestTarget();
+        return new FrcSwerveDrive.VisionMeasurement(
+            new Pose2d(
+                info.estimatedTransform.getTranslation().toTranslation2d(),
+                info.estimatedTransform.getRotation().toRotation2d()),
+            info.pipelineResult.getTimestampSeconds(),
+            info.multiTagResult != null? info.multiTagResult.fiducialIDsUsed.size(): 1,
+            bestTarget != null? bestTarget.getPoseAmbiguity(): 1.0,
+            totalDistance/targets.size());
+    }   //getVisionMeasurement
 
 }   //class FrcPhotonVision

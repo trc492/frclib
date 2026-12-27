@@ -22,9 +22,9 @@
 
 package frclib.driverio;
 
-import edu.wpi.first.wpilibj.AddressableLED;
-import edu.wpi.first.wpilibj.AddressableLEDBuffer;
-import edu.wpi.first.wpilibj.util.Color;
+import org.wpilib.hardware.led.AddressableLED;
+import org.wpilib.hardware.led.AddressableLEDBuffer;
+
 import trclib.dataprocessor.TrcColor;
 import trclib.driverio.TrcAddressableLED;
 
@@ -34,16 +34,16 @@ import trclib.driverio.TrcAddressableLED;
  */
 public class FrcAddressableLED extends TrcAddressableLED
 {
-    private static final Color offColor = new Color(0, 0, 0);
     private final AddressableLED led;
     private final AddressableLEDBuffer ledBuffer;
+    private boolean enabled = false;
 
     /**
      * Constructor: Create an instance of the object.
      *
      * @param instanceName specifies the instance name.
-     * @param numLEDs      specifies the number of LEDs on the strip.
-     * @param channel      specifies the PWM channel the device is on.
+     * @param channel specifies the Smart I/O channel the device is on.
+     * @param numLEDs specifies the number of LEDs on the strip.
      */
     public FrcAddressableLED(String instanceName, int channel, int numLEDs)
     {
@@ -61,28 +61,20 @@ public class FrcAddressableLED extends TrcAddressableLED
     {
         for (int i = 0; i < ledBuffer.getLength(); i++)
         {
-            ledBuffer.setLED(i, offColor);
+            ledBuffer.setRGB(i, 0, 0, 0);
         }
         led.setData(ledBuffer);
-   }   //reset
+    }   //reset
 
     /**
-     * This method enables/disables the AddressableLED device.
+     * This method enables/disables the AddressableLED device. The LEDs are off when it is disabled.
      *
      * @param enabled specifies true to enable the device, false to disable.
      */
     public void setEnabled(boolean enabled)
     {
-        if (enabled)
-        {
-            led.start();
-            reset();
-        }
-        else
-        {
-            reset();
-            led.stop();
-        }
+        this.enabled = enabled;
+        reset();
     }   //setEnabled
 
     //
@@ -99,18 +91,21 @@ public class FrcAddressableLED extends TrcAddressableLED
         {
             reset();
         }
-        else
+        else if (enabled)
         {
             for (int i = 0; i < ledBuffer.getLength(); i++)
             {
                 if (i < colorPattern.length)
                 {
-                    ledBuffer.setLED(i, new Color(
-                        colorPattern[i].getRed(), colorPattern[i].getGreen(), colorPattern[i].getBlue()));
+                    ledBuffer.setRGB(
+                        i,
+                        (int) Math.round(colorPattern[i].getRed()*255.0),
+                        (int) Math.round(colorPattern[i].getGreen()*255.0),
+                        (int) Math.round(colorPattern[i].getBlue()*255.0));
                 }
                 else
                 {
-                    ledBuffer.setLED(i, offColor);
+                    ledBuffer.setRGB(i, 0, 0, 0);
                 }
             }
             led.setData(ledBuffer);

@@ -22,19 +22,19 @@
 
 package frclib.driverio;
 
-import java.util.HashMap;
+import org.wpilib.tunable.Selectable;
+import org.wpilib.tunable.Tunables;
 
-import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
+import java.util.HashMap;
 
 /**
  * This class implements a choice menu where a number of choices are presented to the user on the dashboard. The user
- * can make the selection.
+ * can make the selection. The menu is published as a WPILib tunable, under "Tunables/<menuTitle>" in NetworkTables.
  */
 public class FrcChoiceMenu<T>
 {
-    private final FrcDashboard dashboard = FrcDashboard.getInstance();
     private final String menuTitle;
-    private SendableChooser<T> chooser;
+    private Selectable<T> chooser;
     private HashMap<T, String> hashMap;
 
     /**
@@ -50,7 +50,7 @@ public class FrcChoiceMenu<T>
         }
 
         this.menuTitle = menuTitle;
-        chooser = new SendableChooser<>();
+        chooser = new Selectable<>();
         hashMap = new HashMap<>();
     }   //FrcChoiceMenu
 
@@ -77,16 +77,16 @@ public class FrcChoiceMenu<T>
         hashMap.put(choiceObject, choiceText);
         if (defChoice)
         {
-            chooser.setDefaultOption(choiceText, choiceObject);
+            chooser.addDefault(choiceText, choiceObject);
         }
         else
         {
-            chooser.addOption(choiceText, choiceObject);
+            chooser.add(choiceText, choiceObject);
         }
 
         if (lastChoice)
         {
-            dashboard.putData(menuTitle, chooser);
+            Tunables.publish(menuTitle, chooser);
         }
     }   //addChoice
 

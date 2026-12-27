@@ -22,57 +22,116 @@
 
 package frclib.drivebase;
 
-import java.util.List;
+import org.wpilib.math.estimator.SwerveDrivePoseEstimator;
+import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.math.kinematics.ChassisVelocities;
+import org.wpilib.math.kinematics.SwerveDriveKinematics;
+import org.wpilib.math.kinematics.SwerveDriveOdometry;
+import org.wpilib.math.kinematics.SwerveModulePosition;
+import org.wpilib.math.kinematics.SwerveModuleVelocity;
+import org.wpilib.math.linalg.VecBuilder;
+import org.wpilib.math.util.UnitConversions;
+import org.wpilib.system.Timer;
 
-import org.photonvision.targeting.PhotonTrackedTarget;
-
-import edu.wpi.first.math.VecBuilder;
-import edu.wpi.first.math.estimator.SwerveDrivePoseEstimator;
-import edu.wpi.first.math.geometry.Pose2d;
-import edu.wpi.first.math.geometry.Pose3d;
-import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.math.geometry.Transform3d;
-import edu.wpi.first.math.geometry.Translation2d;
-import edu.wpi.first.math.kinematics.ChassisSpeeds;
-import edu.wpi.first.math.kinematics.SwerveDriveKinematics;
-import edu.wpi.first.math.kinematics.SwerveDriveOdometry;
-import edu.wpi.first.math.kinematics.SwerveModulePosition;
-import edu.wpi.first.math.kinematics.SwerveModuleState;
-import edu.wpi.first.math.util.Units;
-import edu.wpi.first.wpilibj.Timer;
-import frclib.vision.FrcPhotonVision;
-import frclib.vision.FrcPhotonVision.RobotEstimatedInfo;
 import trclib.dataprocessor.TrcUtil;
 import trclib.drivebase.TrcSwerveDrive;
 import trclib.drivebase.TrcSwerveModule;
-import trclib.pathdrive.TrcPose2D;
+import trclib.pathdrive.TrcPose2d;
 import trclib.robotcore.TrcEvent;
 import trclib.sensor.TrcDriveBaseOdometry;
 import trclib.sensor.TrcGyro;
 import trclib.timer.TrcTimer;
 
+/**
+ * This class implements a swerve drive base with the WPILib swerve kinematics and odometry. Optionally, it fuses robot
+ * poses from vision into the odometry with the WPILib pose estimator (see createPoseEstimator).
+ */
 public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdometry
 {
+    /**
+     * This class contains a robot pose measured by vision from AprilTags, and the info for deciding how much to trust
+     * it.
+     */
+    public static class VisionMeasurement
+    {
+        public final Pose2d robotPose;
+        public final double timestamp;
+        public final int numTags;
+        public final double ambiguity;
+        public final double avgTagDistance;
+
+        /**
+         * Constructor: Creates an instance of the object.
+         *
+         * @param robotPose specifies the robot field pose at frame time, in meters.
+         * @param timestamp specifies the time the frame was captured in seconds, on the clock of the WPILib
+         *        Timer.getTimestamp method.
+         * @param numTags specifies the number of AprilTags the pose was calculated from.
+         * @param ambiguity specifies the pose ambiguity if the pose was calculated from a single AprilTag (0.0 for not
+         *        ambiguous to 1.0), not used with multiple AprilTags.
+         * @param avgTagDistance specifies the average distance of the AprilTags from the camera in meters.
+         */
+        public VisionMeasurement(
+            Pose2d robotPose, double timestamp, int numTags, double ambiguity, double avgTagDistance)
+        {
+            this.robotPose = robotPose;
+            this.timestamp = timestamp;
+            this.numTags = numTags;
+            this.ambiguity = ambiguity;
+            this.avgTagDistance = avgTagDistance;
+        }   //VisionMeasurement
+
+        /**
+         * This method returns the string form of the object.
+         *
+         * @return string form of the object.
+         */
+        @Override
+        public String toString()
+        {
+            return "(pose=" + robotPose + ", timestamp=" + timestamp + ", numTags=" + numTags +
+                   ", ambiguity=" + ambiguity + ", avgTagDistance=" + avgTagDistance + ")";
+        }   //toString
+    }   //class VisionMeasurement
+
+    /**
+     * This interface is implemented by a vision source (e.g. a camera) that measures the robot pose.
+     */
+    public interface VisionMeasurementSource
+    {
+        /**
+         * This method returns the robot pose measured from the latest frame that has not been returned before.
+         *
+         * @return vision measurement, null if there is no new one.
+         */
+        VisionMeasurement getVisionMeasurement();
+    }   //interface VisionMeasurementSource
+
     private static final String moduleName = FrcSwerveDrive.class.getSimpleName();
     private final SwerveDriveKinematics kinematics;
     private final double maxDriveSpeed; // in m/s
     private final double maxTurnSpeed;  // in rad/s
     private final SwerveDriveOdometry odometry;
+    // The odometry is updated on the IO thread, vision measurements are added and the pose is set and read on other
+    // threads. The WPILib odometry and pose estimator are not thread safe, so this guards them and the poses.
+    private final Object poseLock = new Object();
     private Pose2d currentPose = new Pose2d();
-    private TrcPose2D trcPose = new TrcPose2D();
+    private TrcPose2d trcPose = new TrcPose2d();
     // Robot Estimated Pose fused with Vision.
-    private FrcPhotonVision[] photonCameras = null;
+    private VisionMeasurementSource[] visionSources = null;
     private SwerveDrivePoseEstimator poseEstimator = null;
-    // private boolean estimatedPoseInitialized = false;
+    private double prevTimestamp = Double.NaN;
 
     /**
-     * Constructor: Create an instance of the 4-wheel swerve drive base.
+     * Constructor: Creates an instance of the 4-wheel swerve drive base.
      *
      * @param gyro specifies the gyro. If none, it can be set to null.
      * @param wheelBaseWidth specifies the width of the wheel base in inches.
      * @param wheelBaseLength specifies the length of the wheel base in inches.
      * @param maxDriveSpeed specifies the robot's max translational velocity in inches/sec.
-     * @param maxTurnSpeed specifies the robot's max rotational veloicty in degrees/sec.
+     * @param maxTurnSpeed specifies the robot's max rotational velocity in degrees/sec.
      * @param flModule specifies the left front swerve module of the drive base.
      * @param frModule specifies the right front swerve module of the drive base.
      * @param blModule specifies the left back swerve module of the drive base.
@@ -83,12 +142,12 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
         TrcSwerveModule flModule, TrcSwerveModule frModule, TrcSwerveModule blModule, TrcSwerveModule brModule)
     {
         super(gyro, wheelBaseWidth, wheelBaseLength, flModule, frModule, blModule, brModule);
-        this.maxDriveSpeed = Units.inchesToMeters(maxDriveSpeed);
+        this.maxDriveSpeed = UnitConversions.inchesToMeters(maxDriveSpeed);
         this.maxTurnSpeed = Math.toRadians(maxTurnSpeed);
 
         // Define kinematics (order: FL, FR, BL, BR)
-        double halfWheelbase = Units.inchesToMeters(wheelBaseLength / 2.0);
-        double halfTrackwidth = Units.inchesToMeters(wheelBaseWidth / 2.0);
+        double halfWheelbase = UnitConversions.inchesToMeters(wheelBaseLength / 2.0);
+        double halfTrackwidth = UnitConversions.inchesToMeters(wheelBaseWidth / 2.0);
         this.kinematics = new SwerveDriveKinematics(
             new Translation2d(halfWheelbase, halfTrackwidth),
             new Translation2d(halfWheelbase, -halfTrackwidth),
@@ -104,22 +163,25 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
     }   //FrcSwerveDrive
 
     /**
-     * This method creates a robot pose estimator.
+     * This method creates a robot pose estimator that fuses the robot poses from vision into the odometry. Call
+     * visionUpdate periodically to add the vision measurements.
+     *
+     * @param visionSources specifies one or more vision sources that measure the robot pose. A null entry is skipped
+     *        (e.g. a camera that is not used).
      */
-    public void createPoseEstimator(FrcPhotonVision... photonCameras)
+    public void createPoseEstimator(VisionMeasurementSource... visionSources)
     {
         if (this.poseEstimator != null)
         {
             throw new IllegalStateException("PoseEstimator has already been created.");
         }
 
-        if (photonCameras == null || photonCameras.length == 0)
+        if (visionSources == null || visionSources.length == 0)
         {
-            throw new IllegalArgumentException("Must provide 1 or more FrcPhotonVision cameras.");
+            throw new IllegalArgumentException("Must provide 1 or more vision measurement sources.");
         }
 
-        this.photonCameras = photonCameras;
-        this.poseEstimator = new SwerveDrivePoseEstimator(
+        SwerveDrivePoseEstimator estimator = new SwerveDrivePoseEstimator(
             kinematics, getGyroRotation(), getModulePositions(),
             new Pose2d(),
             // ---- State Std Devs (Odometry Trust) ----
@@ -147,7 +209,11 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
             //     Math.toRadians(15.0)
             // )
         );
-        // this.estimatedPoseInitialized = false;
+        synchronized (poseLock)
+        {
+            this.visionSources = visionSources;
+            this.poseEstimator = estimator;
+        }
     }   //createPoseEstimator
 
     /**
@@ -155,9 +221,9 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
      *
      * @return estimated robot pose.
      */
-    public TrcPose2D getEstimatedRobotPose()
+    public TrcPose2d getEstimatedRobotPose()
     {
-        return trcPose;
+        return getPosition();
     }   //getEstimatedRobotPose
 
     // Enable this only if:
@@ -169,99 +235,81 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
     /**
      * This method is called periodically to update robot estimated pose from vision.
      *
-     * return true if vision update was successful, false if vision does not see AprilTag.
+     * @return true if vision update was successful, false if vision does not see AprilTag.
      */
     public boolean visionUpdate()
     {
         boolean success = false;
         // Pose2d currEstimatedPose = poseEstimator.getEstimatedPosition();
-        // TrcDbgTrace tracer = TrcDbgTrace.getGlobalTracer();
 
-        for (FrcPhotonVision photonCamera: photonCameras)
+        if (poseEstimator == null)
         {
-            if (photonCamera == null) continue;
+            throw new IllegalStateException("PoseEstimator has not been created.");
+        }
 
-            Transform3d robotToCamera = photonCamera.getRobotToCamera();
-            RobotEstimatedInfo robotEstimatedInfo = photonCamera.getRobotEstimatedInfo(robotToCamera);
-            if (robotEstimatedInfo == null) continue;
+        for (VisionMeasurementSource visionSource: visionSources)
+        {
+            if (visionSource == null) continue;
 
-            List<PhotonTrackedTarget> targets = robotEstimatedInfo.pipelineResult.getTargets();
-            if (targets.isEmpty()) continue;
+            VisionMeasurement measurement = visionSource.getVisionMeasurement();
+            if (measurement == null) continue;
 
-            // Convert to field-to-robot
-            Pose2d estimatedVisionPose = new Pose3d(
-                robotEstimatedInfo.estimatedTransform.getTranslation(),
-                robotEstimatedInfo.estimatedTransform.getRotation()).toPose2d();
-            int numTagsUsed = (robotEstimatedInfo.multiTagResult != null)?
-                robotEstimatedInfo.multiTagResult.fiducialIDsUsed.size(): 1;
-
-            if (numTagsUsed == 1)
-            {
-                // Reject bad single-tag ambiguity
-                PhotonTrackedTarget bestTarget = robotEstimatedInfo.pipelineResult.getBestTarget();
-                if (bestTarget == null || bestTarget.getPoseAmbiguity() > 0.3) continue;
-                // if (bestTarget == null || bestTarget.getPoseAmbiguity() > 0.25) continue;
-            }
+            // Reject bad single-tag ambiguity
+            if (measurement.numTags == 1 && measurement.ambiguity > 0.3) continue;
+            // if (measurement.numTags == 1 && measurement.ambiguity > 0.25) continue;
 
             // -------------------------------
             // Final covariance model (stable + bounded)
             // -------------------------------
             double xyStdDev;
             double thetaStdDev;
-            if (numTagsUsed >= 2)
+            if (measurement.numTags >= 2)
             {
                 // Multi-tag is inherently well constrained
                 xyStdDev = 0.05;
-                thetaStdDev = Units.degreesToRadians(1.5);
-                // thetaStdDev = Units.degreesToRadians(10.0);
+                thetaStdDev = UnitConversions.degreesToRadians(1.5);
+                // thetaStdDev = UnitConversions.degreesToRadians(10.0);
             }
             else if (compensateForDistance)
             {
-                double avgDistance = 0.0;
-                for (PhotonTrackedTarget t : targets)
-                {
-                    avgDistance += t.getBestCameraToTarget()
-                                    .getTranslation()
-                                    .getNorm();
-                }
-                avgDistance /= targets.size();
                 // Single-tag uncertainty increases with distance
-                xyStdDev = 0.15 + avgDistance * 0.1;
-                // xyStdDev = 0.12 + avgDistance * 0.08;
-                thetaStdDev = Units.degreesToRadians(6.0 + avgDistance * 2.0);
-                // thetaStdDev = Units.degreesToRadians(8.0 + avgDistance * 3.0);
+                xyStdDev = 0.15 + measurement.avgTagDistance * 0.1;
+                // xyStdDev = 0.12 + measurement.avgTagDistance * 0.08;
+                thetaStdDev = UnitConversions.degreesToRadians(6.0 + measurement.avgTagDistance * 2.0);
+                // thetaStdDev = UnitConversions.degreesToRadians(8.0 + measurement.avgTagDistance * 3.0);
                 // Hard safety caps (prevents EKF instability)
                 xyStdDev = Math.min(xyStdDev, 0.5);
-                thetaStdDev = Math.min(thetaStdDev, Units.degreesToRadians(25.0));
+                thetaStdDev = Math.min(thetaStdDev, UnitConversions.degreesToRadians(25.0));
                 // xyStdDev = Math.min(xyStdDev, 0.6);
-                // thetaStdDev = Math.min(thetaStdDev, Units.degreesToRadians(30.0));
+                // thetaStdDev = Math.min(thetaStdDev, UnitConversions.degreesToRadians(30.0));
             }
             else
             {
                 // The following does not adjust for distance, may be more stable.
                 xyStdDev = 0.25;
-                thetaStdDev = Units.degreesToRadians(10.0);
+                thetaStdDev = UnitConversions.degreesToRadians(10.0);
                 // xyStdDev = 0.3;
-                // thetaStdDev = Units.degreesToRadians(20.0);
+                // thetaStdDev = UnitConversions.degreesToRadians(20.0);
             }
 
             // // === DIAGNOSTIC GATING (loosened for now) ===
-            // double distError = currEstimatedPose.getTranslation().getDistance(estimatedVisionPose.getTranslation());
+            // double distError =
+            //     currEstimatedPose.getTranslation().getDistance(measurement.robotPose.getTranslation());
             // double angleErrorDeg =
-            //     currEstimatedPose.getRotation().minus(estimatedVisionPose.getRotation()).getDegrees();
+            //     currEstimatedPose.getRotation().minus(measurement.robotPose.getRotation()).getDegrees();
 
             // // Loosened thresholds — revert to these if you still see big jumps
             // if (distError > 1.0 || Math.abs(angleErrorDeg) > 30.0)
             // {
             //     tracer.traceDebug(moduleName,
             //         "Vision Gated OUT: distError=%.3fm, angleError=%.1f°, tags=%d, pose=%s",
-            //         distError, angleErrorDeg, numTagsUsed, estimatedVisionPose);
+            //         distError, angleErrorDeg, measurement.numTags, measurement.robotPose);
             //     continue;
             // }
 
             // // Tighter gate only when moving VERY fast (still present but less aggressive)
-            // TrcPose2D robotVel = getVelocity();
-            // double speedMps = Math.hypot(Units.inchesToMeters(robotVel.x), Units.inchesToMeters(robotVel.y));
+            // TrcPose2d robotVel = getVelocity();
+            // double speedMps = UnitConversions.inchesToMeters(Math.hypot(robotVel.x, robotVel.y));
             // if (speedMps > 2.0 && (distError > 0.4 || Math.abs(angleErrorDeg) > 12.0))
             // {
             //     tracer.traceDebug(moduleName,
@@ -273,118 +321,28 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
             // // If we reach here, the measurement is accepted
             // tracer.traceDebug(moduleName,
             //     "Vision ACCEPTED: distError=%.3fm, angleError=%.1f°, tags=%d, std=(%.3f,%.1f°)",
-            //     distError, angleErrorDeg, numTagsUsed, xyStdDev, Math.toDegrees(thetaStdDev));            
+            //     distError, angleErrorDeg, measurement.numTags, xyStdDev, Math.toDegrees(thetaStdDev));
 
-            double visionTimestamp = robotEstimatedInfo.pipelineResult.getTimestampSeconds();
-            double now = Timer.getFPGATimestamp();
-            if (Math.abs(visionTimestamp - now) > 1.5)
+            double now = Timer.getTimestamp();
+            if (Math.abs(measurement.timestamp - now) > 1.5)
             {
                 tracer.traceWarn(moduleName,
                     "Bad vision timestamp skipped: vision=%.3f, now=%.3f, delta=%.3f",
-                    visionTimestamp, now, now - visionTimestamp);
+                    measurement.timestamp, now, now - measurement.timestamp);
                 continue;
             }
 
             success = true;
-            poseEstimator.addVisionMeasurement(
-                estimatedVisionPose,
-                robotEstimatedInfo.pipelineResult.getTimestampSeconds(),
-                VecBuilder.fill(xyStdDev, xyStdDev, thetaStdDev));
-            // poseEstimator.setVisionMeasurementStdDevs(VecBuilder.fill(xyStdDev, xyStdDev, thetaStdDev));
-            // poseEstimator.addVisionMeasurement(
-            //     estimatedVisionPose, robotEstimatedInfo.pipelineResult.getTimestampSeconds());
+            synchronized (poseLock)
+            {
+                poseEstimator.addVisionMeasurement(
+                    measurement.robotPose, measurement.timestamp,
+                    VecBuilder.fill(xyStdDev, xyStdDev, thetaStdDev));
+            }
         }
 
         return success;
     }   //visionUpdate
-    // public boolean visionUpdate()
-    // {
-    //     boolean success = false;
-    //     Pose2d currEstimatedPose = poseEstimator.getEstimatedPosition();
-    // 
-    //     for (FrcPhotonVision photonCamera: photonCameras)
-    //     {
-    //         if (photonCamera == null) continue;
-    // 
-    //         Transform3d robotToCamera = photonCamera.getRobotToCamera();
-    //         RobotEstimatedInfo robotEstimatedInfo = photonCamera.getRobotEstimatedInfo(robotToCamera);
-    //         if (robotEstimatedInfo == null) continue;
-    // 
-    //         List<PhotonTrackedTarget> targets = robotEstimatedInfo.pipelineResult.getTargets();
-    //         if (targets.isEmpty()) continue;
-    //
-    //         // Convert to field-to-robot
-    //         Pose2d estimatedVisionPose = new Pose3d(
-    //             robotEstimatedInfo.estimatedTransform.getTranslation(),
-    //             robotEstimatedInfo.estimatedTransform.getRotation()).toPose2d();
-    //         int numTagsUsed = (robotEstimatedInfo.multiTagResult != null)?
-    //             robotEstimatedInfo.multiTagResult.fiducialIDsUsed.size(): 1;
-    //
-    //         // Stricter single-tag rejection
-    //         if (numTagsUsed == 1)
-    //         {
-    //             PhotonTrackedTarget bestTarget = robotEstimatedInfo.pipelineResult.getBestTarget();
-    //             // Reject vision info if it's not reliable.
-    //             if (bestTarget == null || bestTarget.getPoseAmbiguity() > 0.25) continue;
-    //         }
-    //
-    //         // -------------------------------
-    //         // Compute measurement-specific stdDevs (stable + bounded)
-    //         // -------------------------------
-    //         double xyStdDev;
-    //         double thetaStdDev;
-    //         if (numTagsUsed >= 2)
-    //         {
-    //             // Multi-tag is inherently well constrained
-    //             xyStdDev = 0.05;
-    //             // loosened heading a bit, trust gyro more
-    //             thetaStdDev = Units.degreesToRadians(10.0);
-    //         }
-    //         else if (compensateForDistance)
-    //         {
-    //             double avgDistance = 0.0;
-    //             for (PhotonTrackedTarget t : targets)
-    //             {
-    //                 avgDistance += t.getBestCameraToTarget()
-    //                                 .getTranslation()
-    //                                 .getNorm();
-    //             }
-    //             avgDistance /= targets.size();
-    //             // Single-tag uncertainty increases with distance
-    //             xyStdDev = 0.15 + avgDistance * 0.1;
-    //             thetaStdDev = Units.degreesToRadians(8.0 + avgDistance * 3.0);
-    //             // Hard safety caps (prevents EKF instability)
-    //             xyStdDev = Math.min(xyStdDev, 0.6);
-    //             thetaStdDev = Math.min(thetaStdDev, Units.degreesToRadians(30.0));
-    //         }
-    //         else
-    //         {
-    //             // The following does not adjust for distance, may be more stable.
-    //             xyStdDev = 0.3;
-    //             thetaStdDev = Units.degreesToRadians(20.0);
-    //         }
-    //         // Critical: Outlier gating against latest estimator pose
-    //         double distError = currEstimatedPose.getTranslation().getDistance(estimatedVisionPose.getTranslation());
-    //         double angleErrorDeg =
-    //             currEstimatedPose.getRotation().minus(estimatedVisionPose.getRotation()).getDegrees();
-    //
-    //         // Too far off, skip this measurement (or use extremely loose stddevs)
-    //         if (distError > 0.5 || Math.abs(angleErrorDeg) > 15.0) continue;
-    //
-    //         // Tighter gate when moving fast. PurePursuit is very sensitive to mid-path snaps
-    //         TrcPose2D robotVel = getVelocity();
-    //         double speedMps = Math.hypot(Units.inchesToMeters(robotVel.x), Units.inchesToMeters(robotVel.y));
-    //         if (speedMps > 1.5 && (distError > 0.25 || Math.abs(angleErrorDeg) > 8.0)) continue;
-    //
-    //         success = true;
-    //         poseEstimator.addVisionMeasurement(
-    //             estimatedVisionPose,
-    //             robotEstimatedInfo.pipelineResult.getTimestampSeconds(),
-    //             VecBuilder.fill(xyStdDev, xyStdDev, thetaStdDev));
-    //     }
-    //
-    //     return success;
-    // }   //visionUpdate
 
     /**
      * This method implements holonomic drive where x controls how fast the robot will go in the x direction, and y
@@ -400,7 +358,6 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
      * @param driveTime specifies the amount of time in seconds after which the drive base will stop.
      * @param event     specifies the event to signal when driveTime has expired, can be null if not provided.
      */
-    private double prevTimestamp = Double.NaN;
     @Override
     public void holonomicDrive(
         String owner, double xPower, double yPower, double turnPower, Double gyroAngle, double driveTime,
@@ -408,13 +365,8 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
     {
         tracer.traceDebug(
             moduleName,
-            "owner=" + owner +
-            ", x=" + xPower +
-            ", y=" + yPower +
-            ", turn=" + turnPower +
-            ", gyroAngle=" + gyroAngle +
-            ", driveTime=" + driveTime +
-            ", event=" + event);
+            "owner=%s, x=%s, y=%s, turn=%s, gyroAngle=%s, driveTime=%s, event=%s",
+            owner, xPower, yPower, turnPower, gyroAngle, driveTime, event);
 
         if (validateOwnership(owner))
         {
@@ -436,24 +388,15 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
             yPower = TrcUtil.clipRange(yPower);
             turnPower = TrcUtil.clipRange(turnPower);
 
-            // Scale powers to speed in m/s and convert TrcLib → WPILib convention
-            // TRC robot frame matches WPILib ChassisSpeeds: x forward, y left, turn CCW positive.
-            double xSpeedMps = xPower * maxDriveSpeed;
-            double ySpeedMps = yPower * maxDriveSpeed;
-            double omegaRadPerSec = turnPower * maxTurnSpeed;
-            // Build ChassisSpeeds
-            ChassisSpeeds targetSpeeds;
+            // Scale powers to velocities in m/s and rad/s
+            // TRC robot frame matches WPILib ChassisVelocities: x forward, y left, turn CCW positive.
+            ChassisVelocities targetVelocities = new ChassisVelocities(
+                xPower * maxDriveSpeed, yPower * maxDriveSpeed, turnPower * maxTurnSpeed);
             if (fieldRelative)
             {
-                Rotation2d fieldHeading = Rotation2d.fromDegrees(gyroAngle);
-                targetSpeeds = ChassisSpeeds.fromFieldRelativeSpeeds(
-                    xSpeedMps, ySpeedMps, omegaRadPerSec, fieldHeading);
+                targetVelocities = targetVelocities.toRobotRelative(Rotation2d.fromDegrees(gyroAngle));
             }
-            else
-            {
-                targetSpeeds = new ChassisSpeeds(xSpeedMps, ySpeedMps, omegaRadPerSec);
-            }
-            // Kinematics → module states
+            // Kinematics → module velocities
             double currTimestamp = TrcTimer.getCurrentTime();
             if (!Double.isNaN(prevTimestamp))
             {
@@ -462,24 +405,24 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
                 // Ignore extreme fast loop to avoid introducing noise.
                 if (dT > 1e-4)
                 {
-                    targetSpeeds = ChassisSpeeds.discretize(targetSpeeds, dT);
+                    targetVelocities = targetVelocities.discretize(dT);
                 }
             }
             prevTimestamp = currTimestamp;
-            SwerveModuleState[] states = kinematics.toSwerveModuleStates(targetSpeeds);
-            // Send to modules
+            SwerveModuleVelocity[] moduleVelocities = kinematics.toSwerveModuleVelocities(targetVelocities);
             for (int i = 0; i < swerveModules.length; i++)
             {
                 Rotation2d currentAngle = Rotation2d.fromDegrees(swerveModules[i].getSteerAngle());
-                states[i].optimize(currentAngle);
-                states[i].cosineScale(currentAngle);
+                // These methods return the result, they don't change the object.
+                moduleVelocities[i] = moduleVelocities[i].optimize(currentAngle).cosineScale(currentAngle);
             }
             // Desaturate to prevent exceeding max speed
-            SwerveDriveKinematics.desaturateWheelSpeeds(states, maxDriveSpeed);
+            moduleVelocities = SwerveDriveKinematics.desaturateWheelVelocities(moduleVelocities, maxDriveSpeed);
+            // Send to modules
             for (int i = 0; i < swerveModules.length; i++)
             {
-                swerveModules[i].driveMotor.setVelocity(Units.metersToInches(states[i].speedMetersPerSecond));
-                swerveModules[i].setSteerAngle(states[i].angle.getDegrees(), false, true);
+                swerveModules[i].driveMotor.setVelocity(UnitConversions.metersToInches(moduleVelocities[i].velocity));
+                swerveModules[i].setSteerAngle(moduleVelocities[i].angle.getDegrees(), false, true);
             }
             // Do Timed Drive if necessary
             setDriveTime(owner, driveTime, event);
@@ -535,7 +478,7 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
         SwerveModulePosition[] positions = new SwerveModulePosition[4];
         for (int i = 0; i < positions.length; i++)
         {
-            double distanceMeters = Units.inchesToMeters(swerveModules[i].driveMotor.getPosition());
+            double distanceMeters = UnitConversions.inchesToMeters(swerveModules[i].driveMotor.getPosition());
             double steerAngleRad = Math.toRadians(swerveModules[i].getSteerAngle());
             positions[i] = new SwerveModulePosition(distanceMeters, new Rotation2d(steerAngleRad));
         }
@@ -557,30 +500,31 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
         Rotation2d gyroRot = Rotation2d.fromDegrees(gyroYawDeg);
         SwerveModulePosition[] positions = getModulePositions();
 
-        if (poseEstimator != null)
+        synchronized (poseLock)
         {
-            try
+            if (poseEstimator != null)
             {
-                poseEstimator.update(gyroRot, positions);
-                currentPose = poseEstimator.getEstimatedPosition();
+                try
+                {
+                    currentPose = poseEstimator.update(gyroRot, positions);
+                }
+                catch (Exception e)
+                {
+                    tracer.traceErr(
+                        moduleName,
+                        "PoseEstimator.update() failed, use previous pose this cycle.\nError: " + e.getMessage());
+                }
             }
-            catch (Exception e)
+            else
             {
-                tracer.traceErr(
-                    moduleName,
-                    "PoseEstimator.update() failed, use previous pose this cycle.\nError: " + e.getMessage());
                 currentPose = odometry.update(gyroRot, positions);
             }
-        }
-        else
-        {
-            currentPose = odometry.update(gyroRot, positions);
-        }
 
-        trcPose.x = Units.metersToInches(currentPose.getX());
-        trcPose.y = Units.metersToInches(currentPose.getY());
-        trcPose.angle = currentPose.getRotation().getDegrees();
-        tracer.traceDebug(moduleName, "Odometry: " + trcPose + ", gyro=" + gyroYawDeg);
+            trcPose.x = UnitConversions.metersToInches(currentPose.getX());
+            trcPose.y = UnitConversions.metersToInches(currentPose.getY());
+            trcPose.angle = currentPose.getRotation().getDegrees();
+            tracer.traceDebug(moduleName, "Odometry: %s, gyro=%s", trcPose, gyroYawDeg);
+        }
     }   //updateCache
 
     /**
@@ -589,7 +533,7 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
     @Override
     public void reset()
     {
-        setPosition(new TrcPose2D(0.0, 0.0, 0.0));
+        setPosition(new TrcPose2d(0.0, 0.0, 0.0));
     }   //reset
 
     /**
@@ -598,9 +542,12 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
      * @return DriveBase position.
      */
     @Override
-    public TrcPose2D getPosition()
+    public TrcPose2d getPosition()
     {
-        return trcPose.clone();
+        synchronized (poseLock)
+        {
+            return trcPose.clone();
+        }
     }   //getPosition
 
     /**
@@ -609,22 +556,22 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
      * @param pose specifies the DriveBase position.
      */
     @Override
-    public void setPosition(TrcPose2D pose)
+    public void setPosition(TrcPose2d pose)
     {
-        Pose2d pose2d = new Pose2d(
-            Units.inchesToMeters(pose.x), Units.inchesToMeters(pose.y), Rotation2d.fromDegrees(pose.angle));
+        Pose2d pose2d = pose.toPose2d();
         SwerveModulePosition[] pos = getModulePositions();
         Rotation2d gyroRot = getGyroRotation();
 
-        odometry.resetPosition(gyroRot, pos, pose2d);
-
-        if (poseEstimator != null)
+        synchronized (poseLock)
         {
-            poseEstimator.resetPosition(gyroRot, pos, pose2d);
-            // estimatedPoseInitialized = true;
+            odometry.resetPosition(gyroRot, pos, pose2d);
+            if (poseEstimator != null)
+            {
+                poseEstimator.resetPosition(gyroRot, pos, pose2d);
+            }
+            currentPose = pose2d;
+            trcPose = pose.clone();
         }
-        // Update cached TrcLib pose
-        trcPose = pose.clone();
     }   //setPosition
 
     /**
@@ -633,23 +580,23 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
      * @return DriveBase velocity.
      */
     @Override
-    public TrcPose2D getVelocity()
+    public TrcPose2d getVelocity()
     {
-        // Sample current module states (drive velocity in m/s, steer angle in radians)
-        SwerveModuleState[] currentStates = new SwerveModuleState[4];
-        for (int i = 0; i < currentStates.length; i++)
+        // Sample current module velocities (drive velocity in m/s and steer angle)
+        SwerveModuleVelocity[] currentVelocities = new SwerveModuleVelocity[4];
+        for (int i = 0; i < currentVelocities.length; i++)
         {
             TrcSwerveModule module = swerveModules[i];
-            double driveVelMps = Units.inchesToMeters(module.driveMotor.getVelocity());
-            currentStates[i] = new SwerveModuleState(driveVelMps, Rotation2d.fromDegrees(module.getSteerAngle()));
+            currentVelocities[i] = new SwerveModuleVelocity(
+                UnitConversions.inchesToMeters(module.driveMotor.getVelocity()),
+                Rotation2d.fromDegrees(module.getSteerAngle()));
         }
 
-        ChassisSpeeds speeds = kinematics.toChassisSpeeds(currentStates);
-        double xVel = Units.metersToInches(speeds.vxMetersPerSecond);
-        double yVel = Units.metersToInches(speeds.vyMetersPerSecond);
-        double turnVel = Math.toDegrees(speeds.omegaRadiansPerSecond);
+        ChassisVelocities velocities = kinematics.toChassisVelocities(currentVelocities);
 
-        return new TrcPose2D(xVel, yVel, turnVel);
+        return new TrcPose2d(
+            UnitConversions.metersToInches(velocities.vx), UnitConversions.metersToInches(velocities.vy),
+            Math.toDegrees(velocities.omega));
     }   //getVelocity
 
 }   //class FrcSwerveDrive

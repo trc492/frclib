@@ -22,7 +22,8 @@
 
 package frclib.motor;
 
-import edu.wpi.first.wpilibj.motorcontrol.PWMTalonFX;
+import org.wpilib.drivers.motor.PWMTalonFX;
+
 import trclib.motor.TrcMotor;
 
 public class FrcPWMTalonFX extends FrcPWMMotorController<PWMTalonFX>
