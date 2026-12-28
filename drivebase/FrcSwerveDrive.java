@@ -233,13 +233,28 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
     private static final boolean compensateForDistance = false;
 
     /**
-     * This method is called periodically to update robot estimated pose from vision.
+     * This method is called periodically to update robot estimated pose from vision. The pose estimator blends each
+     * measurement with the odometry, so a pose error is removed gradually over several measurements.
      *
      * @return true if vision update was successful, false if vision does not see AprilTag.
      */
     public boolean visionUpdate()
     {
+        return visionUpdate(false);
+    }   //visionUpdate
+
+    /**
+     * This method is called to update robot estimated pose from vision.
+     *
+     * @param overwritePose specifies true to set the robot pose to the best vision measurement (most AprilTags, then
+     *        the closest) so the whole pose error is removed at once, false to blend all measurements with the
+     *        odometry.
+     * @return true if vision update was successful, false if vision does not see AprilTag.
+     */
+    public boolean visionUpdate(boolean overwritePose)
+    {
         boolean success = false;
+        VisionMeasurement bestMeasurement = null;
         // Pose2d currEstimatedPose = poseEstimator.getEstimatedPosition();
 
         if (poseEstimator == null)
@@ -333,6 +348,17 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
             }
 
             success = true;
+            if (overwritePose)
+            {
+                if (bestMeasurement == null || measurement.numTags > bestMeasurement.numTags ||
+                    measurement.numTags == bestMeasurement.numTags &&
+                    measurement.avgTagDistance < bestMeasurement.avgTagDistance)
+                {
+                    bestMeasurement = measurement;
+                }
+                continue;
+            }
+
             synchronized (poseLock)
             {
                 poseEstimator.addVisionMeasurement(
@@ -341,8 +367,37 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
             }
         }
 
+        if (bestMeasurement != null)
+        {
+            overwritePose(bestMeasurement.robotPose, bestMeasurement.timestamp);
+        }
+
         return success;
     }   //visionUpdate
+
+    /**
+     * This method sets the robot pose to the given vision pose. The vision pose is where the robot was when the frame
+     * was taken, so it is advanced by the robot's movement since then.
+     *
+     * @param visionPose specifies the robot field pose at frame time, in meters.
+     * @param timestamp specifies the time the frame was captured in seconds.
+     */
+    private void overwritePose(Pose2d visionPose, double timestamp)
+    {
+        synchronized (poseLock)
+        {
+            TrcPose2d prevPose = trcPose.clone();
+            Pose2d robotPose = poseEstimator.getEstimatedPosition();
+            Pose2d framePose = poseEstimator.sampleAt(timestamp).orElse(robotPose);
+
+            currentPose = visionPose.plus(robotPose.minus(framePose));
+            poseEstimator.resetPose(currentPose);
+            trcPose.x = UnitConversions.metersToInches(currentPose.getX());
+            trcPose.y = UnitConversions.metersToInches(currentPose.getY());
+            trcPose.angle = currentPose.getRotation().getDegrees();
+            tracer.traceInfo(moduleName, "Overwrite pose with vision: %s->%s", prevPose, trcPose);
+        }
+    }   //overwritePose
 
     /**
      * This method implements holonomic drive where x controls how fast the robot will go in the x direction, and y
