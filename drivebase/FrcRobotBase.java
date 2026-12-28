@@ -651,34 +651,6 @@ public class FrcRobotBase extends SubsystemBase
         //     driveBase.enableAntiTipping(
         //         robotInfo.yTippingPidCoeffs, robotInfo.yTippingPidTolerance, this::getGyroPitch);
         // }
-        // if (robot.pdp != null)
-        // {
-        //     robot.pdp.registerEnergyUsed(
-        //         new FrcPdp.Channel(
-        //             RobotParams.HWConfig.PDP_CHANNEL_LFDRIVE_MOTOR,
-        //             driveBaseParams.driveMotorNames[RobotDrive.INDEX_LEFT_FRONT]),
-        //         new FrcPdp.Channel(
-        //             RobotParams.HWConfig.PDP_CHANNEL_LBDRIVE_MOTOR,
-        //             driveBaseParams.driveMotorNames[RobotDrive.INDEX_LEFT_BACK]),
-        //         new FrcPdp.Channel(
-        //             RobotParams.HWConfig.PDP_CHANNEL_RFDRIVE_MOTOR,
-        //             driveBaseParams.driveMotorNames[RobotDrive.INDEX_RIGHT_FRONT]),
-        //         new FrcPdp.Channel(
-        //             RobotParams.HWConfig.PDP_CHANNEL_RBDRIVE_MOTOR,
-        //             driveBaseParams.driveMotorNames[RobotDrive.INDEX_RIGHT_BACK]),
-        //         new FrcPdp.Channel(
-        //             RobotParams.HWConfig.PDP_CHANNEL_LFSTEER_MOTOR,
-        //             driveBaseParams.steerMotorNames[RobotDrive.INDEX_LEFT_FRONT]),
-        //         new FrcPdp.Channel(
-        //             RobotParams.HWConfig.PDP_CHANNEL_LBSTEER_MOTOR,
-        //             driveBaseParams.steerMotorNames[RobotDrive.INDEX_LEFT_BACK]),
-        //         new FrcPdp.Channel(
-        //             RobotParams.HWConfig.PDP_CHANNEL_RFSTEER_MOTOR,
-        //             driveBaseParams.steerMotorNames[RobotDrive.INDEX_RIGHT_FRONT]),
-        //         new FrcPdp.Channel(
-        //             RobotParams.HWConfig.PDP_CHANNEL_RBSTEER_MOTOR,
-        //             driveBaseParams.steerMotorNames[RobotDrive.INDEX_RIGHT_BACK]));
-        // }
     }   //configDriveBase
 
     /**
