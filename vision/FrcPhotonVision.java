@@ -47,19 +47,19 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
-import frclib.drivebase.FrcSwerveDrive;
-import frclib.robotcore.FrcField;
 import trclib.dataprocessor.TrcUtil;
 import trclib.pathdrive.TrcPose2d;
 import trclib.robotcore.TrcDbgTrace;
+import trclib.robotcore.TrcField;
 import trclib.timer.TrcTimer;
 import trclib.vision.TrcVision;
+import trclib.vision.TrcVisionLocalizer;
 import trclib.vision.TrcVisionPerformanceMetrics;
 
 /**
  * This class implements vision detection using PhotonLib extending PhotonCamera.
  */
-public class FrcPhotonVision extends PhotonCamera implements FrcSwerveDrive.VisionMeasurementSource
+public class FrcPhotonVision extends PhotonCamera
 {
     /**
      * This class encapsulates info of a detected target. It extends TrcVision.TargetInfo so the target can be used by
@@ -337,6 +337,10 @@ public class FrcPhotonVision extends PhotonCamera implements FrcSwerveDrive.Visi
          */
         Transform3d getRobotToCamera(double timestamp);
     }   //interface CameraLocation
+
+    // Trust in a robot pose from two or more AprilTags, larger for less trust.
+    private static final double MULTI_TAG_POS_STD_DEV = 2.0;            //in inches
+    private static final double MULTI_TAG_HEADING_STD_DEV = 1.5;        //in degrees
 
     protected final TrcDbgTrace tracer;
     protected final String instanceName;
@@ -684,7 +688,7 @@ public class FrcPhotonVision extends PhotonCamera implements FrcSwerveDrive.Visi
     public TrcPose2d getRobotEstimatedPose(PhotonTrackedTarget target, Transform3d robotToCamera)
     {
         TrcPose2d robotPose = null;
-        Pose3d aprilTagPose3d = FrcField.getAprilTagFieldPose3d(target.fiducialId);
+        Pose3d aprilTagPose3d = TrcField.getAprilTagFieldPose3d(target.fiducialId);
 
         if (aprilTagPose3d != null)
         {
@@ -727,7 +731,7 @@ public class FrcPhotonVision extends PhotonCamera implements FrcSwerveDrive.Visi
                 instanceName, "[time=%.6f] PhotonVision.getAllUnreadResults threw an exception.\n%s",
                 Timer.getTimestamp(), msg);
             TrcDbgTrace.printExceptionStack(e);
-            // FrcRobot.delayCrash(3.0, msg);
+            // TrcRobot.delayCrash(3.0, msg);
             return null;
         }
         if (performanceMetrics != null) performanceMetrics.logProcessingTime(startTime);
@@ -811,39 +815,22 @@ public class FrcPhotonVision extends PhotonCamera implements FrcSwerveDrive.Visi
             targetPose2d.getRotation().getDegrees() - 180.0);
     }   //getTargetPoseOffsetFromAprilTag
 
-    //
-    // Implements FrcSwerveDrive.VisionMeasurementSource interface.
-    //
-
     /**
-     * This method returns the robot pose measured from the AprilTags in the latest unread frame.
+     * This method returns the robot pose measured from the AprilTags in the latest unread frame, for
+     * TrcVisionLocalizer. It needs at least two AprilTags in the frame, a pose from a single one can be ambiguous.
      *
-     * @return vision measurement, null if there is no new frame or its robot pose is not available.
+     * @return robot field pose, null if there is no new frame or it doesn't have enough AprilTags.
      */
-    @Override
-    public FrcSwerveDrive.VisionMeasurement getVisionMeasurement()
+    public TrcVisionLocalizer.VisionPose getVisionPose()
     {
         RobotEstimatedInfo info = getRobotEstimatedInfo();
-        if (info == null) return null;
 
-        List<PhotonTrackedTarget> targets = info.pipelineResult.getTargets();
-        if (targets.isEmpty()) return null;
-
-        double totalDistance = 0.0;
-        for (PhotonTrackedTarget target: targets)
-        {
-            totalDistance += target.getBestCameraToTarget().getTranslation().getNorm();
-        }
-
-        PhotonTrackedTarget bestTarget = info.pipelineResult.getBestTarget();
-        return new FrcSwerveDrive.VisionMeasurement(
-            new Pose2d(
-                info.estimatedTransform.getTranslation().toTranslation2d(),
-                info.estimatedTransform.getRotation().toRotation2d()),
-            info.pipelineResult.getTimestampSeconds(),
-            info.multiTagResult != null? info.multiTagResult.fiducialIDsUsed.size(): 1,
-            bestTarget != null? bestTarget.getPoseAmbiguity(): 1.0,
-            totalDistance/targets.size());
-    }   //getVisionMeasurement
+        return info != null?
+            new TrcVisionLocalizer.VisionPose(
+                instanceName + info.multiTagResult.fiducialIDsUsed,
+                projectTo2d(info.estimatedTransform.getTranslation(), info.estimatedTransform.getRotation()),
+                Timer.getTimestamp() - info.pipelineResult.getTimestampSeconds(),
+                MULTI_TAG_POS_STD_DEV, MULTI_TAG_HEADING_STD_DEV): null;
+    }   //getVisionPose
 
 }   //class FrcPhotonVision

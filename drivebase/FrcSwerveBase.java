@@ -38,7 +38,6 @@ import frclib.motor.FrcMotorActuator;
 import frclib.sensor.FrcCANCoder;
 import frclib.sensor.FrcEncoder;
 import trclib.drivebase.TrcDriveBase.MotorIndex;
-import trclib.drivebase.TrcDriveBase.OdometryType;
 import trclib.drivebase.TrcSwerveDrive;
 import trclib.drivebase.TrcSwerveModule;
 import trclib.motor.TrcMotor;
@@ -86,8 +85,7 @@ public class FrcSwerveBase extends FrcRobotBase
         public boolean[] steerMotorInverted = null;
         public double steerGearRatio = 1.0;
         public double steerMotorPosScale = 1.0;
-        // Robot max velocities for the WPILib swerve kinematics (FrcSwerveDrive).
-        public double maxDriveVelocity = 0.0;
+        // Robot turn velocity at full turn power in degrees per second.
         public double maxTurnVelocity = 0.0;
         // Swerve Parameters.
         public TrcSwerveDrive.SwerveParams swerveParams = null;
@@ -177,19 +175,17 @@ public class FrcSwerveBase extends FrcRobotBase
         }   //setSwerveParams
 
         /**
-         * This method sets the robot max velocities, used by the WPILib swerve kinematics to scale drive powers to
-         * wheel speeds and to desaturate the wheel speeds.
+         * This method sets the robot turn velocity at full turn power. The max drive velocity is the max wheel velocity
+         * (see TrcDriveBase.BaseParams.setMaxWheelVelocity).
          *
-         * @param maxDriveVelocity specifies the robot max drive velocity in inches per second.
          * @param maxTurnVelocity specifies the robot max turn velocity in degrees per second.
          * @return this object for chaining.
          */
-        public SwerveInfo setMaxVelocities(double maxDriveVelocity, double maxTurnVelocity)
+        public SwerveInfo setMaxTurnVelocity(double maxTurnVelocity)
         {
-            this.maxDriveVelocity = maxDriveVelocity;
             this.maxTurnVelocity = maxTurnVelocity;
             return this;
-        }   //setMaxVelocities
+        }   //setMaxTurnVelocity
 
         /**
          * This method sets the swerve module names.
@@ -255,16 +251,11 @@ public class FrcSwerveBase extends FrcRobotBase
             configureCtreSteerFeedback();
         }
         swerveModules = createSwerveModules();
-        FrcSwerveDrive driveBase = new FrcSwerveDrive(
-            imu, swerveInfo.baseParams.wheelBaseWidth, swerveInfo.baseParams.wheelBaseLength,
-            swerveInfo.maxDriveVelocity, swerveInfo.maxTurnVelocity,
+        TrcSwerveDrive driveBase = new TrcSwerveDrive(
+            swerveInfo.baseParams.wheelBaseWidth, swerveInfo.baseParams.wheelBaseLength,
+            swerveInfo.baseParams.maxWheelVelocity, swerveInfo.maxTurnVelocity,
             swerveModules[MotorIndex.FrontLeft.value], swerveModules[MotorIndex.FrontRight.value],
             swerveModules[MotorIndex.BackLeft.value], swerveModules[MotorIndex.BackRight.value]);
-        if (swerveInfo.odometryType == OdometryType.AbsoluteOdometry && swerveInfo.absoluteOdometry == null)
-        {
-            // Use WpiOdometry.
-            driveBase.setDriveBaseOdometry(driveBase, null, null);
-        }
         super.configDriveBase(driveBase);
         this.dashboard = FrcDashboard.getInstance();
     }   //FrcSwerveBase

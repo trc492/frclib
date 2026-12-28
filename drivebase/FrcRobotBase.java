@@ -24,18 +24,18 @@ package frclib.drivebase;
 
 import org.wpilib.command2.SubsystemBase;
 
+import java.util.function.Function;
+
 import frclib.motor.FrcCANSparkMax.SparkMaxMotorParams;
 import frclib.motor.FrcMotorActuator;
 import frclib.sensor.FrcPigeon2;
 import trclib.controller.TrcPidController;
 import trclib.drivebase.TrcDriveBase;
-import trclib.drivebase.TrcDriveBase.OdometryType;
+import trclib.drivebase.TrcDriveBaseOdometry;
 import trclib.motor.TrcMotor;
 import trclib.pathdrive.TrcPidDrive;
 import trclib.pathdrive.TrcPurePursuitDrive;
-import trclib.sensor.TrcDriveBaseOdometry;
 import trclib.sensor.TrcGyro;
-import trclib.sensor.TrcOdometryWheels;
 import trclib.vision.TrcVision;
 
 /**
@@ -89,22 +89,8 @@ public class FrcRobotBase extends SubsystemBase
         public Double driveMotorCurrentTriggerThreshold = null;
         public Double driveMotorCurrentTriggerPeriod = null;
         public Double driveMotorStatorCurrentLimit = null;
-        // DriveBase Odometry
-        public TrcDriveBase.OdometryType odometryType = null;
-        // Odometry Wheels
-        public Double odWheelXScale = null;
-        public Double odWheelYScale = null;
-        public int[] xOdWheelIndices = null;
-        public double[] xOdWheelXOffsets = null;
-        public double[] xOdWheelYOffsets = null;
-        public int[] yOdWheelIndices = null;
-        public double[] yOdWheelXOffsets = null;
-        public double[] yOdWheelYOffsets = null;
-        // Absolute Odometry
-        public TrcDriveBaseOdometry absoluteOdometry = null;
-        public Double headingWrapRangeLow = null, headingWrapRangeHigh = null;
-        // Drive Motor Odometry
-        public double xDrivePosScale = 1.0, yDrivePosScale = 1.0;
+        // Method to create the odometry driver, null if none.
+        public Function<FrcRobotBase, TrcDriveBaseOdometry> odometryCreator = null;
         // DriveBase Parameters
         public TrcDriveBase.BaseParams baseParams = null;
         // PID Ramp Rates
@@ -204,101 +190,22 @@ public class FrcRobotBase extends SubsystemBase
         }   //setDriveMotorCurrentLimits
 
         /**
-         * This method sets Drive Base Odometry to use Odometry Wheel pods and specifies their parameters.
+         * This method sets how to create the odometry driver that tracks the robot. It is called after the motors, the
+         * IMU and the drive base are created, so the driver can use them, for example:
+         * <pre>
+         * base -> new TrcWheelOdometry(base.driveBase, base.imu)
+         * </pre>
+         * TrcWheelOdometry needs the drive motor position scale and the wheel base dimensions. The driver of an
+         * odometry computer usually only needs its own configuration.
          *
-         * @param xScale specifies the odometry scale in the X (forward) direction.
-         * @param yScale specifies the odometry scale in the Y (left) direction.
-         * @param xOdWheelIndices specifies an array of X (forward) OdWheel indices (drive motor encoders).
-         * @param xOdWheelXOffsets specifies an array of X offsets (forward positive) for X OdWheels.
-         * @param xOdWheelYOffsets specifies an array of Y offsets (left positive) for X OdWheels.
-         * @param yOdWheelIndices specifies an array of Y (left) OdWheel indices, null if none (non-holonomic drive
-         *        base).
-         * @param yOdWheelXOffsets specifies an array of X offsets (forward positive) for Y OdWheels.
-         * @param yOdWheelYOffsets specifies an array of Y offsets (left positive) for Y OdWheels.
+         * @param odometryCreator specifies the method that creates the odometry driver for the given robot base.
          * @return this object for chaining.
          */
-        public RobotInfo setOdometryWheels(
-            double xScale, double yScale,
-            int[] xOdWheelIndices, double[] xOdWheelXOffsets, double[] xOdWheelYOffsets,
-            int[] yOdWheelIndices, double[] yOdWheelXOffsets, double[] yOdWheelYOffsets)
+        public RobotInfo setDriveBaseOdometry(Function<FrcRobotBase, TrcDriveBaseOdometry> odometryCreator)
         {
-            this.odometryType = TrcDriveBase.OdometryType.OdometryWheels;
-            this.odWheelXScale = xScale;
-            this.odWheelYScale = yScale;
-            this.xOdWheelIndices = xOdWheelIndices;
-            this.xOdWheelXOffsets = xOdWheelXOffsets;
-            this.xOdWheelYOffsets = xOdWheelYOffsets;
-            this.yOdWheelIndices = yOdWheelIndices;
-            this.yOdWheelXOffsets = yOdWheelXOffsets;
-            this.yOdWheelYOffsets = yOdWheelYOffsets;
+            this.odometryCreator = odometryCreator;
             return this;
-        }   //setOdometryWheels
-
-        /**
-         * This method sets the parameters for Absolute Odometry.
-         *
-         * @param headingWrapRangeLow specifies the wrap range low for heading.
-         * @param headingWrapRangeHigh specifies the wrap range high for heading.
-         * @return this object for chaining.
-         */
-        public RobotInfo setAbsoluteOdometry(
-            TrcDriveBaseOdometry absoluteOdometry, double headingWrapRangeLow, double headingWrapRangeHigh)
-        {
-            this.odometryType = TrcDriveBase.OdometryType.AbsoluteOdometry;
-            this.absoluteOdometry = absoluteOdometry;
-            this.headingWrapRangeLow = headingWrapRangeLow;
-            this.headingWrapRangeHigh = headingWrapRangeHigh;
-            return this;
-        }   //setAbsoluteOdometry
-
-        /**
-         * This method sets the odometry mode to use WPI Odometry.
-         *
-         * @return this object for chaining.
-         */
-        public RobotInfo setWpiOdometry()
-        {
-            if (baseParams.driveVelocityParams == null)
-            {
-                throw new IllegalStateException("WpiOdometry requires Drive Motor Velocity Control enabled.");
-            }
-
-            if (driveMotorPosScale == null)
-            {
-                throw new IllegalStateException("WpiOdometry requires Drive Motor position scale set.");
-            }
-
-            this.odometryType = OdometryType.AbsoluteOdometry;
-            return this;
-        }   //setWpiOdometry
-
-        /**
-         * This method sets Drive Base Odometry to use drive motor encoders.
-         *
-         * @param xPosScale specifies the odometry scale in the X (forward) direction.
-         * @param yPosScale specifies the odometry scale in the Y (left) direction.
-         * @return this object for chaining.
-         */
-        public RobotInfo setMotorOdometry(double xPosScale, double yPosScale)
-        {
-            this.odometryType = TrcDriveBase.OdometryType.MotorOdometry;
-            this.xDrivePosScale = xPosScale;
-            this.yDrivePosScale = yPosScale;
-            return this;
-        }   //setMotorOdometry
-
-        /**
-         * This method sets Drive Base Odometry to use drive motor encoders.
-         *
-         * @param xPosScale specifies the odometry scale in the X (forward) direction.
-         * @return this object for chaining.
-         */
-        public RobotInfo setMotorOdometry(double xPosScale)
-        {
-            this.odometryType = TrcDriveBase.OdometryType.MotorOdometry;
-            this.xDrivePosScale = xPosScale;
-            return this;
-        }   //setMotorOdometry
+        }   //setDriveBaseOdometry
 
         /**
          * This method sets the Drive Base tunable parameters.
@@ -454,7 +361,7 @@ public class FrcRobotBase extends SubsystemBase
 
             if (robotInfo.driveMotorPosScale != null)
             {
-                // Only set it if provided. For example, WpiOdometry needs this.
+                // Wheel odometry and drive velocity control need it.
                 driveMotors[i].setPositionSensorScaleAndOffset(robotInfo.driveMotorPosScale, 0.0);
             }
             // Drive motor velocity PID (BaseParams.setDriveVelocityControl) is set up by configDriveBase.
@@ -531,6 +438,11 @@ public class FrcRobotBase extends SubsystemBase
         this.driveBase = driveBase;
         if (robotInfo.baseParams.driveVelocityParams != null)
         {
+            if (robotInfo.driveMotorPosScale == null)
+            {
+                throw new IllegalStateException("Drive velocity control needs setDriveMotorPosScale.");
+            }
+            driveBase.setMaxWheelVelocity(robotInfo.baseParams.maxWheelVelocity);
             // Every drive motor gets the velocity PID (firmware velocity control on FRC motors: DriveVelocityParams
             // setSoftwarePidEnabled(false)), and the drive commands become wheel velocities.
             driveBase.setDriveVelocityControl(robotInfo.baseParams.driveVelocityParams);
@@ -595,49 +507,9 @@ public class FrcRobotBase extends SubsystemBase
                 robotInfo.baseParams.profiledMaxDriveDeceleration);
         }
 
-        if (robotInfo.odometryType == TrcDriveBase.OdometryType.OdometryWheels)
+        if (robotInfo.odometryCreator != null)
         {
-            // X (forward) wheels: the parallel offset is the sideways offset, right positive (-Y). Y (left) wheels: the
-            // parallel offset is the forward offset (X). See TrcOdometryWheels.
-            TrcOdometryWheels.AxisSensor[] xOdWheelSensors =
-                new TrcOdometryWheels.AxisSensor[robotInfo.xOdWheelIndices.length];
-            for (int i = 0; i < robotInfo.xOdWheelIndices.length; i++)
-            {
-                xOdWheelSensors[i] = new TrcOdometryWheels.AxisSensor(
-                    driveMotors[robotInfo.xOdWheelIndices[i]],
-                    -robotInfo.xOdWheelYOffsets[i], robotInfo.xOdWheelXOffsets[i]);
-            }
-            TrcOdometryWheels.AxisSensor[] yOdWheelSensors = null;
-            if (robotInfo.yOdWheelIndices != null)
-            {
-                yOdWheelSensors = new TrcOdometryWheels.AxisSensor[robotInfo.yOdWheelIndices.length];
-                for (int i = 0; i < robotInfo.yOdWheelIndices.length; i++)
-                {
-                    yOdWheelSensors[i] = new TrcOdometryWheels.AxisSensor(
-                        driveMotors[robotInfo.yOdWheelIndices[i]],
-                        robotInfo.yOdWheelXOffsets[i], robotInfo.yOdWheelYOffsets[i]);
-                }
-            }
-            // Set the drive base to use the external odometry device overriding the built-in one.
-            driveBase.setDriveBaseOdometry(new TrcOdometryWheels(xOdWheelSensors, yOdWheelSensors, imu));
-            driveBase.setOdometryScales(
-                robotInfo.odWheelXScale, robotInfo.odWheelYScale != null? robotInfo.odWheelYScale: 1.0);
-        }
-        else if (robotInfo.odometryType == TrcDriveBase.OdometryType.AbsoluteOdometry)
-        {
-            if (robotInfo.absoluteOdometry != null)
-            {
-                // SparkFun OTOS scales are already set when it was created.
-                driveBase.setDriveBaseOdometry(
-                    robotInfo.absoluteOdometry, robotInfo.headingWrapRangeLow, robotInfo.headingWrapRangeHigh);
-            }
-            // If no absoluteOdometry is provided, it must be WpiOdometry.
-        }
-        else if (robotInfo.odometryType == TrcDriveBase.OdometryType.MotorOdometry)
-        {
-            // Set drive base odometry to built-in motor odometry and reset their encoders.
-            driveBase.setDriveBaseOdometry(true);
-            driveBase.setOdometryScales(robotInfo.xDrivePosScale, robotInfo.yDrivePosScale);
+            driveBase.setDriveBaseOdometry(robotInfo.odometryCreator.apply(this));
         }
 
         // if (robotInfo.xTippingPidCoeffs != null && robotInfo.yTippingPidCoeffs)

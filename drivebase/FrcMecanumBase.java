@@ -32,7 +32,7 @@ import trclib.drivebase.TrcMecanumDrive;
 public class FrcMecanumBase extends FrcRobotBase
 {
     /**
-     * Constructor: Create an instance of the object.
+     * Constructor: Creates an instance of the object.
      *
      * @param robotInfo specifies the Mecanum Robot Info.
      */
@@ -40,7 +40,7 @@ public class FrcMecanumBase extends FrcRobotBase
     {
         super(robotInfo);
         TrcMecanumDrive driveBase = new TrcMecanumDrive(
-            imu,
+            robotInfo.baseParams.wheelBaseWidth, robotInfo.baseParams.wheelBaseLength,
             driveMotors[MotorIndex.FrontLeft.value], driveMotors[MotorIndex.FrontRight.value],
             driveMotors[MotorIndex.BackLeft.value], driveMotors[MotorIndex.BackRight.value]);
         configDriveBase(driveBase);

@@ -23,7 +23,7 @@
 package frclib.drivebase;
 
 import trclib.drivebase.TrcDriveBase.MotorIndex;
-import trclib.drivebase.TrcSimpleDrive;
+import trclib.drivebase.TrcDifferentialDrive;
 
 /**
  * This class creates the FrcDifferential drive base subsystem that consists of wheel motors and related objects for
@@ -32,33 +32,34 @@ import trclib.drivebase.TrcSimpleDrive;
 public class FrcDifferentialBase extends FrcRobotBase
 {
     /**
-     * Constructor: Create an instance of the object.
+     * Constructor: Creates an instance of the object.
      *
      * @param robotInfo specifies the Differential Robot Info.
      */
     public FrcDifferentialBase(RobotInfo robotInfo)
     {
         super(robotInfo);
-        TrcSimpleDrive driveBase;
+        TrcDifferentialDrive driveBase;
         int numMotors = robotInfo.driveMotorNames.length;
 
         switch (numMotors)
         {
             case 2:
-                driveBase = new TrcSimpleDrive(
-                    imu, driveMotors[MotorIndex.FrontLeft.value], driveMotors[MotorIndex.FrontRight.value]);
+                driveBase = new TrcDifferentialDrive(
+                    robotInfo.baseParams.wheelBaseWidth,
+                    driveMotors[MotorIndex.FrontLeft.value], driveMotors[MotorIndex.FrontRight.value]);
                 break;
 
             case 4:
-                driveBase = new TrcSimpleDrive(
-                    imu,
+                driveBase = new TrcDifferentialDrive(
+                    robotInfo.baseParams.wheelBaseWidth,
                     driveMotors[MotorIndex.FrontLeft.value], driveMotors[MotorIndex.FrontRight.value],
                     driveMotors[MotorIndex.BackLeft.value], driveMotors[MotorIndex.BackRight.value]);
                 break;
 
             case 6:
-                driveBase = new TrcSimpleDrive(
-                    imu,
+                driveBase = new TrcDifferentialDrive(
+                    robotInfo.baseParams.wheelBaseWidth,
                     driveMotors[MotorIndex.FrontLeft.value], driveMotors[MotorIndex.FrontRight.value],
                     driveMotors[MotorIndex.BackLeft.value], driveMotors[MotorIndex.BackRight.value],
                     driveMotors[MotorIndex.CenterLeft.value], driveMotors[MotorIndex.CenterRight.value]);
