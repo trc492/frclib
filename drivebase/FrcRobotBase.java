@@ -302,7 +302,7 @@ public class FrcRobotBase extends SubsystemBase
             this.usePurePursuitDrive = true;
             this.ppdFollowingDistance = followDistance;
             this.fastModeEnabled = useFastMode;
-            this.enablePidDriveSquareRootPid = enableSquid;
+            this.enablePurePursuitDriveSquareRootPid = enableSquid;
             return this;
         }   //setPurePursuitDriveParams
 
