@@ -29,6 +29,7 @@ import com.ctre.phoenix.motorcontrol.can.TalonSRX;
 
 import trclib.motor.TrcMotor;
 import trclib.robotcore.TrcCANBus;
+import trclib.timer.TrcTimer;
 
 /**
  * This class implements a CanTalonSrx motor controller. It extends the TrcMotor class and
@@ -36,6 +37,11 @@ import trclib.robotcore.TrcCANBus;
  */
 public class FrcCANTalonSRX extends FrcCANPhoenix5Controller<TalonSRX>
 {
+    // CTRE Mag Encoder.
+    public static final double SENSOR_UNITS_PER_ROTATION    = 4096.0;
+    private static final double ABS_ENCODER_TIMEOUT         = 0.5;      //in seconds
+    private static final long ABS_ENCODER_POLL_INTERVAL     = 10;       //in msec
+
     /**
      * Constructor: Create an instance of the object.
      *
@@ -75,6 +81,44 @@ public class FrcCANTalonSRX extends FrcCANPhoenix5Controller<TalonSRX>
     }   //FrcCANTalonSRX
 
     /**
+     * This method makes the motor controller use a CTRE Mag Encoder on its data port as the position sensor. The
+     * encoder has an absolute output and a faster relative output, both with SENSOR_UNITS_PER_ROTATION. The relative
+     * output is used, starting at the absolute position. The position starts between 0 and 1 rotation, but it doesn't
+     * wrap around after that. It waits a short time for the encoder, so call it when the robot code starts.
+     * <p>
+     * If the zero position is inside the range of travel, the mechanism may start just below it, which reads almost a
+     * rotation. Use a zeroOffset outside of the range of travel then, or setAbsoluteZeroOffset.
+     * <p>
+     * A Talon SRX also inverts its sensor when the motor is inverted. This method makes up for that, so the direction
+     * of the encoder doesn't depend on the direction of the motor. Set the motor direction first (setMotorInverted).
+     *
+     * @param inverted specifies true to invert the direction of the encoder.
+     * @param zeroOffset specifies the absolute reading of the encoder at the zero position in rotations (0.0 to less
+     *        than 1.0), without zero offset and not inverted.
+     */
+    public void enableAbsoluteEncoder(boolean inverted, double zeroOffset)
+    {
+        SensorCollection sensorCollection = motor.getSensorCollection();
+
+        setFeedbackDevice(FeedbackDevice.CTRE_MagEncoder_Relative);
+        motor.setSensorPhase(inverted != motor.getInverted());
+        if (waitForAbsoluteEncoder(sensorCollection))
+        {
+            int rawPosition = sensorCollection.getPulseWidthPosition();
+            double position = getAbsolutePosition(rawPosition, inverted, zeroOffset);
+
+            resetMotorPosition(position);
+            tracer.traceInfo(
+                instanceName, "enableAbsoluteEncoder(inverted=%s, zeroOffset=%f): rawPosition=%d, position=%.0f",
+                inverted, zeroOffset, rawPosition, position);
+        }
+        else
+        {
+            tracer.traceErr(instanceName, "There is no absolute encoder on the data port, the position is wrong.");
+        }
+    }   //enableAbsoluteEncoder
+
+    /**
      * This method synchronizes the internal encoder to the absolute zero position.
      *
      * @param rangeLow specifies the low range of the absolute encoder reading.
@@ -107,5 +151,48 @@ public class FrcCANTalonSRX extends FrcCANPhoenix5Controller<TalonSRX>
             ", quadPos=" + sensorCollection.getQuadraturePosition() +
             ", selectedPos=" + motor.getSelectedSensorPosition());
     }   //setAbsoluteZeroOffset
+
+    /**
+     * This method waits until the motor controller has received the signal of the absolute encoder.
+     *
+     * @param sensorCollection specifies the sensors of the motor controller.
+     * @return true if there is a signal, false if there is none after ABS_ENCODER_TIMEOUT.
+     */
+    private boolean waitForAbsoluteEncoder(SensorCollection sensorCollection)
+    {
+        double timeoutTime = TrcTimer.getCurrentTime() + ABS_ENCODER_TIMEOUT;
+
+        // The period of the signal is 0 if there is no signal.
+        while (sensorCollection.getPulseWidthRiseToRiseUs() == 0)
+        {
+            if (TrcTimer.getCurrentTime() >= timeoutTime)
+            {
+                return false;
+            }
+            TrcTimer.sleep(ABS_ENCODER_POLL_INTERVAL);
+        }
+
+        return true;
+    }   //waitForAbsoluteEncoder
+
+    /**
+     * This method calculates the position from the reading of the absolute encoder.
+     *
+     * @param rawPosition specifies the reading in sensor units, it may be more than a rotation.
+     * @param inverted specifies true if the encoder is inverted.
+     * @param zeroOffset specifies the reading at the zero position in rotations, not inverted.
+     * @return position in sensor units, from 0 to less than a rotation.
+     */
+    private static double getAbsolutePosition(int rawPosition, boolean inverted, double zeroOffset)
+    {
+        double rotations = rawPosition/SENSOR_UNITS_PER_ROTATION - zeroOffset;
+
+        if (inverted)
+        {
+            rotations = -rotations;
+        }
+
+        return (rotations - Math.floor(rotations))*SENSOR_UNITS_PER_ROTATION;
+    }   //getAbsolutePosition
 
 }   //class FrcCANTalonSRX

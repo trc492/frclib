@@ -403,6 +403,29 @@ public class FrcRobotBase extends SubsystemBase
     }   //FrcRobotBase
 
     /**
+     * This method returns the simulated mechanisms that the given motors move, for creating the simulated drive base.
+     *
+     * @param motorNames specifies the names of the motors.
+     * @return simulated mechanisms, null if the wheels aren't simulated: hardware isn't simulated or the drive motors
+     *         have no position scale (see RobotInfo.setDriveMotorPosScale).
+     */
+    protected TrcSimMechanism[] getSimMechanisms(String[] motorNames)
+    {
+        TrcSimMechanism[] mechanisms = null;
+
+        if (TrcSimulator.isHardwareSimulated() && robotInfo.driveMotorPosScale != null)
+        {
+            mechanisms = new TrcSimMechanism[motorNames.length];
+            for (int i = 0; i < mechanisms.length; i++)
+            {
+                mechanisms[i] = TrcSimulator.getMechanism(motorNames[i]);
+            }
+        }
+
+        return mechanisms;
+    }   //getSimMechanisms
+
+    /**
      * This method cancels any drive operation still in progress.
      *
      * @param owner specifies the owner that requested the cancel.

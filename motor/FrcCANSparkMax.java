@@ -37,10 +37,12 @@ import com.revrobotics.spark.config.SparkMaxConfig;
 import com.revrobotics.spark.config.LimitSwitchConfig.Behavior;
 import com.revrobotics.spark.config.LimitSwitchConfig.Type;
 import com.revrobotics.spark.config.SparkBaseConfig.IdleMode;
+import com.revrobotics.util.Signal;
 
 import trclib.controller.TrcPidController;
 import trclib.motor.TrcMotor;
 import trclib.robotcore.TrcCANBus;
+import trclib.timer.TrcTimer;
 
 /**
  * This class implements a SparkMAX motor controller by REV robototics. It extends the TrcMotor class and
@@ -72,6 +74,11 @@ public class FrcCANSparkMax extends TrcMotor
 
     }   //class SparkMaxMotorParams
 
+    private static final int ABS_ENCODER_PERIOD             = 20;       //in msec
+    // The absolute encoder readings sent before this time may not have its configuration yet.
+    private static final long ABS_ENCODER_CONFIG_TIME       = 100;      //in msec
+    private static final long ABS_ENCODER_POLL_INTERVAL     = 10;       //in msec
+    private static final double ABS_ENCODER_TIMEOUT         = 0.5;      //in seconds
     private static final ClosedLoopSlot PIDSLOT_POSITION = ClosedLoopSlot.kSlot0;
     private static final ClosedLoopSlot PIDSLOT_VELOCITY = ClosedLoopSlot.kSlot1;
     private static final ClosedLoopSlot PIDSLOT_CURRENT = ClosedLoopSlot.kSlot2;
@@ -210,6 +217,44 @@ public class FrcCANSparkMax extends TrcMotor
             "disableAbsoluteEncoder",
             motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
     }   //disableAbsoluteEncoder
+
+    /**
+     * This method reads the absolute encoder of the SparkMax without using it as the position sensor, to sync the
+     * motor's own encoder to it. It waits for the reading, so call it when the robot code starts.
+     *
+     * @param inverted specifies true to invert the direction of the encoder.
+     * @param zeroOffset specifies the reading of the encoder at the zero position in rotations (0.0 to less than 1.0),
+     *        without zero offset and not inverted.
+     * @return position in rotations (0.0 to less than 1.0), null if there is no reading.
+     */
+    public Double readAbsoluteEncoder(boolean inverted, double zeroOffset)
+    {
+        SparkAbsoluteEncoder encoder = motor.getAbsoluteEncoder();
+
+        config.absoluteEncoder.inverted(inverted);
+        config.absoluteEncoder.zeroOffset(zeroOffset);
+        config.signals.absoluteEncoderPositionPeriodMs(ABS_ENCODER_PERIOD);
+        config.signals.absoluteEncoderPositionAlwaysOn(true);
+        recordResponseCode(
+            "readAbsoluteEncoder",
+            motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+        TrcTimer.sleep(ABS_ENCODER_CONFIG_TIME);
+
+        double timeoutTime = TrcTimer.getCurrentTime() + ABS_ENCODER_TIMEOUT;
+        Signal<Double> position = encoder.getPosition();
+        while (!position.isValid() && TrcTimer.getCurrentTime() < timeoutTime)
+        {
+            TrcTimer.sleep(ABS_ENCODER_POLL_INTERVAL);
+            position = encoder.getPosition();
+        }
+
+        if (!position.isValid())
+        {
+            tracer.traceErr(instanceName, "Can't read the absolute encoder (ErrCode=" + position.getError() + ").");
+        }
+
+        return position.isValid()? position.get(): null;
+    }   //readAbsoluteEncoder
 
     /**
      * This method returns the motor type.

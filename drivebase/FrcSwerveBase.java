@@ -246,9 +246,14 @@ public class FrcSwerveBase extends FrcRobotBase
             swerveInfo.baseParams.maxWheelVelocity, swerveInfo.maxTurnVelocity,
             swerveModules[MotorIndex.FrontLeft.value], swerveModules[MotorIndex.FrontRight.value],
             swerveModules[MotorIndex.BackLeft.value], swerveModules[MotorIndex.BackRight.value]);
-        if (TrcSimulator.isHardwareSimulated() && swerveInfo.driveMotorPosScale != null)
+        TrcSimMechanism[] simWheels = getSimMechanisms(swerveInfo.driveMotorNames);
+        if (simWheels != null)
         {
-            createSimDriveBase();
+            TrcSimulator.setDriveBase(
+                new TrcSimSwerveDrive(
+                    simWheels, getSimMechanisms(swerveInfo.steerMotorNames),
+                    TrcWheelOdometry.getWheelLocations(
+                        swerveInfo.baseParams.wheelBaseWidth, swerveInfo.baseParams.wheelBaseLength)));
         }
         super.configDriveBase(driveBase);
     }   //FrcSwerveBase
@@ -272,27 +277,6 @@ public class FrcSwerveBase extends FrcRobotBase
                 .setFriction(SIM_STEER_FRICTION));
         }
     }   //addSimSteerMechanisms
-
-    /**
-     * This method creates the simulated drive base that moves the robot when its wheels turn.
-     */
-    private void createSimDriveBase()
-    {
-        TrcSimMechanism[] driveMechanisms = new TrcSimMechanism[driveMotors.length];
-        TrcSimMechanism[] steerMechanisms = new TrcSimMechanism[steerMotors.length];
-
-        for (int i = 0; i < driveMechanisms.length; i++)
-        {
-            driveMechanisms[i] = TrcSimulator.getMechanism(swerveInfo.driveMotorNames[i]);
-            steerMechanisms[i] = TrcSimulator.getMechanism(swerveInfo.steerMotorNames[i]);
-        }
-
-        TrcSimulator.setDriveBase(
-            new TrcSimSwerveDrive(
-                driveMechanisms, steerMechanisms,
-                TrcWheelOdometry.getWheelLocations(
-                    swerveInfo.baseParams.wheelBaseWidth, swerveInfo.baseParams.wheelBaseLength)));
-    }   //createSimDriveBase
 
     /**
      * This method creates and configures all steer encoders.

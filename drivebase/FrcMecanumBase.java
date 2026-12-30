@@ -24,6 +24,10 @@ package frclib.drivebase;
 
 import trclib.drivebase.TrcDriveBase.MotorIndex;
 import trclib.drivebase.TrcMecanumDrive;
+import trclib.drivebase.TrcWheelOdometry;
+import trclib.simulation.TrcSimMecanumDrive;
+import trclib.simulation.TrcSimMechanism;
+import trclib.simulation.TrcSimulator;
 
 /**
  * This class creates the FrcMecanum drive base subsystem that consists of wheel motors and related objects for
@@ -43,6 +47,15 @@ public class FrcMecanumBase extends FrcRobotBase
             robotInfo.baseParams.wheelBaseWidth, robotInfo.baseParams.wheelBaseLength,
             driveMotors[MotorIndex.FrontLeft.value], driveMotors[MotorIndex.FrontRight.value],
             driveMotors[MotorIndex.BackLeft.value], driveMotors[MotorIndex.BackRight.value]);
+        TrcSimMechanism[] simWheels = getSimMechanisms(robotInfo.driveMotorNames);
+        if (simWheels != null)
+        {
+            TrcSimulator.setDriveBase(
+                new TrcSimMecanumDrive(
+                    simWheels,
+                    TrcWheelOdometry.getWheelLocations(
+                        robotInfo.baseParams.wheelBaseWidth, robotInfo.baseParams.wheelBaseLength)));
+        }
         configDriveBase(driveBase);
     }   //FrcMecanumBase
 

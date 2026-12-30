@@ -24,6 +24,9 @@ package frclib.drivebase;
 
 import trclib.drivebase.TrcDriveBase.MotorIndex;
 import trclib.drivebase.TrcDifferentialDrive;
+import trclib.simulation.TrcSimDifferentialDrive;
+import trclib.simulation.TrcSimMechanism;
+import trclib.simulation.TrcSimulator;
 
 /**
  * This class creates the FrcDifferential drive base subsystem that consists of wheel motors and related objects for
@@ -69,6 +72,12 @@ public class FrcDifferentialBase extends FrcRobotBase
                 throw new IllegalArgumentException("Differential Drive only supports 2, 4 or 6 motors.");
         }
 
+        TrcSimMechanism[] simWheels = getSimMechanisms(robotInfo.driveMotorNames);
+        if (simWheels != null)
+        {
+            TrcSimulator.setDriveBase(
+                new TrcSimDifferentialDrive(simWheels, robotInfo.baseParams.wheelBaseWidth));
+        }
         configDriveBase(driveBase);
     }   //FrcDifferentialBase
 
