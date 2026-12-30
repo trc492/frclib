@@ -481,7 +481,7 @@ public class FrcMotorActuator
     private TrcMotor createSimMotor(MotorInfo motorInfo, TrcMotor.ExternalSensors sensors)
     {
         TrcSimMotor motor = new TrcSimMotor(motorInfo.name, TrcSimulator.getMechanism(motorInfo.name), sensors);
-        // With voltage compensation, PID control of a TalonFX calculates volts, the one of the others motor power.
+        // The gains of a TalonFX have other output units than the ones of a SPARK MAX.
         motor.setPidOutputInVolts(motorInfo.motorType == MotorType.CanTalonFx);
 
         return motor;

@@ -762,16 +762,31 @@ public class FrcCANSparkMax extends TrcMotor
     }   //getMotorCurrent
 
     /**
-     * This method sets the PID coefficients of the specified slot.
+     * This method returns how many units of the motor controller are in one of ours, for the controlled value of a
+     * slot. The motor controller controls velocity in RPM, ours is in rotations per second.
+     *
+     * @param pidSlot specifies the PID slot.
+     * @return 60.0 for velocity control, 1.0 for the others.
+     */
+    private double getControllerUnits(ClosedLoopSlot pidSlot)
+    {
+        return pidSlot == PIDSLOT_VELOCITY? 60.0: 1.0;
+    }   //getControllerUnits
+
+    /**
+     * This method sets the PID coefficients of the specified slot. The output of kP, kI and kD is motor power, the one
+     * of kF is always in volts.
      *
      * @param pidSlot specifies the PID slot.
      * @param pidCoeffs specifies the PID coefficients to set.
      */
     private void setPidCoefficients(ClosedLoopSlot pidSlot, TrcPidController.PidCoefficients pidCoeffs)
     {
-        config.closedLoop.pid(pidCoeffs.kP, pidCoeffs.kI, pidCoeffs.kD, pidSlot);
-        config.closedLoop.feedForward.kV(pidCoeffs.kF, pidSlot);
-        config.closedLoop.iZone(pidCoeffs.iZone, pidSlot);
+        double units = getControllerUnits(pidSlot);
+
+        config.closedLoop.pid(pidCoeffs.kP/units, pidCoeffs.kI/units, pidCoeffs.kD/units, pidSlot);
+        config.closedLoop.feedForward.kV(pidCoeffs.kF/units, pidSlot);
+        config.closedLoop.iZone(pidCoeffs.iZone*units, pidSlot);
         recordResponseCode(
             "setPIDF",
             motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
@@ -785,12 +800,14 @@ public class FrcCANSparkMax extends TrcMotor
      */
     private TrcPidController.PidCoefficients getPidCoefficients(ClosedLoopSlot pidSlot)
     {
+        double units = getControllerUnits(pidSlot);
+
         return new TrcPidController.PidCoefficients(
-            motor.configAccessor.closedLoop.getP(pidSlot),
-            motor.configAccessor.closedLoop.getI(pidSlot),
-            motor.configAccessor.closedLoop.getD(pidSlot),
-            motor.configAccessor.closedLoop.feedForward.getkV(pidSlot),
-            motor.configAccessor.closedLoop.getIZone(pidSlot));
+            motor.configAccessor.closedLoop.getP(pidSlot)*units,
+            motor.configAccessor.closedLoop.getI(pidSlot)*units,
+            motor.configAccessor.closedLoop.getD(pidSlot)*units,
+            motor.configAccessor.closedLoop.feedForward.getkV(pidSlot)*units,
+            motor.configAccessor.closedLoop.getIZone(pidSlot)/units);
     }   //getPidCoefficients
 
     /**
