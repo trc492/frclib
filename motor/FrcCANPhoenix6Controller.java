@@ -24,6 +24,7 @@ package frclib.motor;
 
 import com.ctre.phoenix6.StatusCode;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
+import com.ctre.phoenix6.configs.VoltageConfigs;
 import com.ctre.phoenix6.controls.DutyCycleOut;
 import com.ctre.phoenix6.controls.Follower;
 import com.ctre.phoenix6.controls.MotionMagicDutyCycle;
@@ -59,7 +60,10 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     private TalonFXConfiguration talonFxConfigs = new TalonFXConfiguration();
     private Double batteryNominalVoltage = null;
     private boolean useMotionProfile = false;
-    private Double prevPowerLimit = null;
+    // Power limit of position control, null if it was never set.
+    private Double positionPowerLimit = null;
+    // Power limit that the motor controller has now.
+    private double currPowerLimit = 1.0;
     private boolean focEnabled = false;
 
     // The number of non-success error codes reported by the device after sending a command.
@@ -219,7 +223,8 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     @Override
     public void resetFactoryDefault()
     {
-        prevPowerLimit = null;
+        positionPowerLimit = null;
+        currPowerLimit = 1.0;
         // Create a new TalonFX config which will contain all factory default configurations and apply it.
         talonFxConfigs = new TalonFXConfiguration();
         recordResponseCode("resetFactoryDefault", motor.getConfigurator().apply(talonFxConfigs));
@@ -564,7 +569,41 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
                 "setMotorPower",
                 motor.setControl(new DutyCycleOut(power).withEnableFOC(focEnabled)));
         }
+
+        // Stopping the motor doesn't need the full power, so don't delay it with a configuration.
+        if (power != 0.0)
+        {
+            setPowerLimit(1.0);
+        }
     }   //setMotorPower
+
+    /**
+     * This method limits the power of the motor. The motor controller applies the limit to all control modes, so the
+     * other modes must set it back to 1.0 after position control used it. It only configures the motor controller if
+     * the limit has changed, because this is blocking and expensive.
+     *
+     * @param powerLimit specifies the power limit in the range of 0.0 to 1.0.
+     */
+    private void setPowerLimit(double powerLimit)
+    {
+        if (powerLimit != currPowerLimit)
+        {
+            currPowerLimit = powerLimit;
+            // Voltage control ignores the duty cycle limits and the other way around. No limit is the factory default,
+            // which is more than the nominal voltage.
+            VoltageConfigs voltageConfigs = new VoltageConfigs();
+            if (batteryNominalVoltage != null && powerLimit < 1.0)
+            {
+                voltageConfigs.PeakForwardVoltage = powerLimit*batteryNominalVoltage;
+                voltageConfigs.PeakReverseVoltage = -powerLimit*batteryNominalVoltage;
+            }
+            talonFxConfigs.Voltage = voltageConfigs;
+            talonFxConfigs.MotorOutput.PeakForwardDutyCycle = powerLimit;
+            talonFxConfigs.MotorOutput.PeakReverseDutyCycle = -powerLimit;
+            recordResponseCode("setVoltageLimit", motor.getConfigurator().apply(talonFxConfigs.Voltage));
+            recordResponseCode("setDutyCycleLimit", motor.getConfigurator().apply(talonFxConfigs.MotorOutput));
+        }
+    }   //setPowerLimit
 
     /**
      * This method gets the current motor power.
@@ -638,6 +677,7 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
                             .withEnableFOC(focEnabled)));
             }
         }
+        setPowerLimit(1.0);
     }   //setMotorVelocity
 
     /**
@@ -665,16 +705,14 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     @Override
     public void setMotorPosition(double position, Double powerLimit, double velocity, double feedForward)
     {
-        if (powerLimit != null && !Double.valueOf(Math.abs(powerLimit)).equals(prevPowerLimit))
+        if (powerLimit != null)
         {
-            // Set power limits only if provided and it's different from previous limit.
-            // This is because "apply" configuration is blocking and expensive. We can't keep changing power limit
-            // unless it's really necessary.
-            powerLimit = Math.abs(powerLimit);
-            talonFxConfigs.MotorOutput.PeakForwardDutyCycle = powerLimit;
-            talonFxConfigs.MotorOutput.PeakReverseDutyCycle = -powerLimit;
-            recordResponseCode("setMotorPositionPowerLimit", motor.getConfigurator().apply(talonFxConfigs.MotorOutput));
-            prevPowerLimit = powerLimit;
+            positionPowerLimit = Math.min(Math.abs(powerLimit), 1.0);
+        }
+
+        if (positionPowerLimit != null)
+        {
+            setPowerLimit(positionPowerLimit);
         }
 
         if (useMotionProfile)

@@ -974,9 +974,11 @@ public class FrcCANSparkMax extends TrcMotor
     @Override
     public void enableNativeMotionProfile(double velocity, double acceleration, double jerk, double tolerance)
     {
-        config.closedLoop.maxMotion.cruiseVelocity(velocity, PIDSLOT_POSITION)
-                                .maxAcceleration(acceleration, PIDSLOT_POSITION)
-                                .allowedProfileError(tolerance);
+        // MAXMotion is in RPM and RPM per second. Velocity control only uses the acceleration.
+        config.closedLoop.maxMotion.cruiseVelocity(velocity*60.0, PIDSLOT_POSITION)
+                                .maxAcceleration(acceleration*60.0, PIDSLOT_POSITION)
+                                .allowedProfileError(tolerance, PIDSLOT_POSITION)
+                                .maxAcceleration(acceleration*60.0, PIDSLOT_VELOCITY);
         if (recordResponseCode(
                 "setMotionProfile",
                 motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters)) ==
