@@ -84,6 +84,7 @@ public class FrcCANSparkMax extends TrcMotor
     private static final ClosedLoopSlot PIDSLOT_VELOCITY = ClosedLoopSlot.kSlot1;
     private static final ClosedLoopSlot PIDSLOT_CURRENT = ClosedLoopSlot.kSlot2;
     private static final double MSEC_PER_SEC = 1000.0;
+    private static final double RPM_PER_RPS = 60.0;
 
     public final SparkMax motor;
     private final SparkClosedLoopController pidCtrl;
@@ -723,7 +724,7 @@ public class FrcCANSparkMax extends TrcMotor
     {
         // setVelocity takes a velocity value in RPM.
         ControlType controlType = useMotionProfile? ControlType.kMAXMotionVelocityControl: ControlType.kVelocity;
-        recordResponseCode("setVelocity", pidCtrl.setSetpoint(velocity*60.0, controlType, PIDSLOT_VELOCITY));
+        recordResponseCode("setVelocity", pidCtrl.setSetpoint(velocity*RPM_PER_RPS, controlType, PIDSLOT_VELOCITY));
     }   //setMotorVelocity
 
     /**
@@ -735,7 +736,7 @@ public class FrcCANSparkMax extends TrcMotor
     public double getMotorVelocity()
     {
         return (relativeEncoder != null?
-            relativeEncoder.getVelocity().get(): absoluteEncoder.getVelocity().get()) / 60.0;
+            relativeEncoder.getVelocity().get(): absoluteEncoder.getVelocity().get()) / RPM_PER_RPS;
     }   //getMotorVelocity
 
     /**
@@ -817,12 +818,14 @@ public class FrcCANSparkMax extends TrcMotor
      */
     private double getControllerUnits(ClosedLoopSlot pidSlot)
     {
-        return pidSlot == PIDSLOT_VELOCITY? 60.0: 1.0;
+        return pidSlot == PIDSLOT_VELOCITY? RPM_PER_RPS: 1.0;
     }   //getControllerUnits
 
     /**
      * This method sets the PID coefficients of the specified slot. The output of kP, kI and kD is motor power, the one
-     * of kF is always in volts. Time is in seconds for ours and in msec for the kI and kD of the motor controller.
+     * of kF is always in volts. Time is in seconds for ours and in msec for the kI and kD of the motor controller. kF is
+     * for the velocity in every slot (position control only uses it with the native motion profile), so it is always
+     * converted from RPS to RPM.
      *
      * @param pidSlot specifies the PID slot.
      * @param pidCoeffs specifies the PID coefficients to set.
@@ -833,7 +836,7 @@ public class FrcCANSparkMax extends TrcMotor
 
         config.closedLoop.pid(
             pidCoeffs.kP/units, pidCoeffs.kI/units/MSEC_PER_SEC, pidCoeffs.kD/units*MSEC_PER_SEC, pidSlot);
-        config.closedLoop.feedForward.kV(pidCoeffs.kF/units, pidSlot);
+        config.closedLoop.feedForward.kV(pidCoeffs.kF/RPM_PER_RPS, pidSlot);
         config.closedLoop.iZone(pidCoeffs.iZone*units, pidSlot);
         recordResponseCode(
             "setPIDF",
@@ -854,21 +857,21 @@ public class FrcCANSparkMax extends TrcMotor
             motor.configAccessor.closedLoop.getP(pidSlot)*units,
             motor.configAccessor.closedLoop.getI(pidSlot)*units*MSEC_PER_SEC,
             motor.configAccessor.closedLoop.getD(pidSlot)*units/MSEC_PER_SEC,
-            motor.configAccessor.closedLoop.feedForward.getkV(pidSlot)*units,
+            motor.configAccessor.closedLoop.feedForward.getkV(pidSlot)*RPM_PER_RPS,
             motor.configAccessor.closedLoop.getIZone(pidSlot)/units);
     }   //getPidCoefficients
 
     /**
-     * This method sets the FeedForward coefficients of the specified slot. They are always in volts.
+     * This method sets the FeedForward coefficients of the specified slot. They are always in volts. kV and kA are for
+     * the velocity in every slot (position control only uses them with the native motion profile), so they are always
+     * converted from RPS to RPM.
      *
      * @param pidSlot specifies the PID slot.
      * @param ffCoeffs specifies the FeedForward coefficients to set.
      */
     private void setFFCoefficients(ClosedLoopSlot pidSlot, TrcPidController.FFCoefficients ffCoeffs)
     {
-        double units = getControllerUnits(pidSlot);
-
-        config.closedLoop.feedForward.sva(ffCoeffs.kS, ffCoeffs.kV/units, ffCoeffs.kA/units, pidSlot);
+        config.closedLoop.feedForward.sva(ffCoeffs.kS, ffCoeffs.kV/RPM_PER_RPS, ffCoeffs.kA/RPM_PER_RPS, pidSlot);
         recordResponseCode(
             "setFFCoefficients",
             motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
@@ -882,12 +885,10 @@ public class FrcCANSparkMax extends TrcMotor
      */
     private TrcPidController.FFCoefficients getFFCoefficients(ClosedLoopSlot pidSlot)
     {
-        double units = getControllerUnits(pidSlot);
-
         return new TrcPidController.FFCoefficients(
             motor.configAccessor.closedLoop.feedForward.getkS(pidSlot),
-            motor.configAccessor.closedLoop.feedForward.getkV(pidSlot)*units,
-            motor.configAccessor.closedLoop.feedForward.getkA(pidSlot)*units);
+            motor.configAccessor.closedLoop.feedForward.getkV(pidSlot)*RPM_PER_RPS,
+            motor.configAccessor.closedLoop.feedForward.getkA(pidSlot)*RPM_PER_RPS);
     }   //getFFCoefficients
 
     /**
@@ -1096,10 +1097,10 @@ public class FrcCANSparkMax extends TrcMotor
     public void enableNativeMotionProfile(double velocity, double acceleration, double jerk, double tolerance)
     {
         // MAXMotion is in RPM and RPM per second. Velocity control only uses the acceleration.
-        config.closedLoop.maxMotion.cruiseVelocity(velocity*60.0, PIDSLOT_POSITION)
-                                .maxAcceleration(acceleration*60.0, PIDSLOT_POSITION)
+        config.closedLoop.maxMotion.cruiseVelocity(velocity*RPM_PER_RPS, PIDSLOT_POSITION)
+                                .maxAcceleration(acceleration*RPM_PER_RPS, PIDSLOT_POSITION)
                                 .allowedProfileError(tolerance, PIDSLOT_POSITION)
-                                .maxAcceleration(acceleration*60.0, PIDSLOT_VELOCITY);
+                                .maxAcceleration(acceleration*RPM_PER_RPS, PIDSLOT_VELOCITY);
         if (recordResponseCode(
                 "setMotionProfile",
                 motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters)) ==
