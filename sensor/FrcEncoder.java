@@ -24,6 +24,7 @@ package frclib.sensor;
 
 import org.wpilib.hardware.rotation.QuadratureEncoder;
 
+import trclib.sensor.TrcAbsoluteEncoder;
 import trclib.sensor.TrcEncoder;
 
 /**
@@ -67,10 +68,13 @@ public class FrcEncoder extends QuadratureEncoder implements TrcEncoder
      * @param inverted specifies true to invert the direction of the encoder, false otherwise.
      * @param encoderId specifies the ID for the encoder (CAN ID for CAN encoder, analog channel for analog encoder).
      * @param canBusName specifies the can bus name.
+     * @param wrapped specifies true to count the turns of an analog encoder on a mechanism that turns it more than
+     *        once, false if the position within one turn is enough. Not used by the CAN encoders.
      * @return created encoder.
      */
     public static TrcEncoder createEncoder(
-        String encoderName, EncoderType encoderType, boolean inverted, int encoderId, String canBusName)
+        String encoderName, EncoderType encoderType, boolean inverted, int encoderId, String canBusName,
+        boolean wrapped)
     {
         TrcEncoder encoder = null;
 
@@ -97,11 +101,13 @@ public class FrcEncoder extends QuadratureEncoder implements TrcEncoder
                 break;
 
             case AnalogEncoder:
-                encoder = new FrcAnalogEncoder(encoderName, encoderId).getAbsoluteEncoder();
-                encoder.setInverted(inverted);
+                TrcAbsoluteEncoder absEncoder = new FrcAnalogEncoder(encoderName, encoderId).getAbsoluteEncoder();
+                absEncoder.setInverted(inverted);
                 // Analog Encoder is already normalized to the range of 0 to 1.0 for a revolution
                 // (revolution per count).
-                encoder.setScaleAndOffset(1.0, 0.0, 0.0);
+                absEncoder.setScaleAndOffset(1.0, 0.0, 0.0);
+                absEncoder.setTaskEnabled(wrapped);
+                encoder = absEncoder;
                 break;
 
             default:
@@ -109,6 +115,23 @@ public class FrcEncoder extends QuadratureEncoder implements TrcEncoder
         }
 
         return encoder;
+    }   //createEncoder
+
+    /**
+     * This method creates an encoder with the specified parameters and initializes it (see above). Only the position
+     * within one turn of an analog encoder is used.
+     *
+     * @param encoderName specifies the instance name of the encoder.
+     * @param encoderType specifies the encoder type.
+     * @param inverted specifies true to invert the direction of the encoder, false otherwise.
+     * @param encoderId specifies the ID for the encoder (CAN ID for CAN encoder, analog channel for analog encoder).
+     * @param canBusName specifies the can bus name.
+     * @return created encoder.
+     */
+    public static TrcEncoder createEncoder(
+        String encoderName, EncoderType encoderType, boolean inverted, int encoderId, String canBusName)
+    {
+        return createEncoder(encoderName, encoderType, inverted, encoderId, canBusName, false);
     }   //createEncoder
 
     //

@@ -40,6 +40,7 @@ import com.revrobotics.spark.config.SparkBaseConfig.IdleMode;
 import com.revrobotics.util.Signal;
 
 import trclib.controller.TrcPidController;
+import trclib.dataprocessor.TrcUtil;
 import trclib.motor.TrcMotor;
 import trclib.robotcore.TrcCANBus;
 import trclib.timer.TrcTimer;
@@ -82,6 +83,7 @@ public class FrcCANSparkMax extends TrcMotor
     private static final ClosedLoopSlot PIDSLOT_POSITION = ClosedLoopSlot.kSlot0;
     private static final ClosedLoopSlot PIDSLOT_VELOCITY = ClosedLoopSlot.kSlot1;
     private static final ClosedLoopSlot PIDSLOT_CURRENT = ClosedLoopSlot.kSlot2;
+    private static final double MSEC_PER_SEC = 1000.0;
 
     public final SparkMax motor;
     private final SparkClosedLoopController pidCtrl;
@@ -820,7 +822,7 @@ public class FrcCANSparkMax extends TrcMotor
 
     /**
      * This method sets the PID coefficients of the specified slot. The output of kP, kI and kD is motor power, the one
-     * of kF is always in volts.
+     * of kF is always in volts. Time is in seconds for ours and in msec for the kI and kD of the motor controller.
      *
      * @param pidSlot specifies the PID slot.
      * @param pidCoeffs specifies the PID coefficients to set.
@@ -829,7 +831,8 @@ public class FrcCANSparkMax extends TrcMotor
     {
         double units = getControllerUnits(pidSlot);
 
-        config.closedLoop.pid(pidCoeffs.kP/units, pidCoeffs.kI/units, pidCoeffs.kD/units, pidSlot);
+        config.closedLoop.pid(
+            pidCoeffs.kP/units, pidCoeffs.kI/units/MSEC_PER_SEC, pidCoeffs.kD/units*MSEC_PER_SEC, pidSlot);
         config.closedLoop.feedForward.kV(pidCoeffs.kF/units, pidSlot);
         config.closedLoop.iZone(pidCoeffs.iZone*units, pidSlot);
         recordResponseCode(
@@ -849,11 +852,43 @@ public class FrcCANSparkMax extends TrcMotor
 
         return new TrcPidController.PidCoefficients(
             motor.configAccessor.closedLoop.getP(pidSlot)*units,
-            motor.configAccessor.closedLoop.getI(pidSlot)*units,
-            motor.configAccessor.closedLoop.getD(pidSlot)*units,
+            motor.configAccessor.closedLoop.getI(pidSlot)*units*MSEC_PER_SEC,
+            motor.configAccessor.closedLoop.getD(pidSlot)*units/MSEC_PER_SEC,
             motor.configAccessor.closedLoop.feedForward.getkV(pidSlot)*units,
             motor.configAccessor.closedLoop.getIZone(pidSlot)/units);
     }   //getPidCoefficients
+
+    /**
+     * This method sets the FeedForward coefficients of the specified slot. They are always in volts.
+     *
+     * @param pidSlot specifies the PID slot.
+     * @param ffCoeffs specifies the FeedForward coefficients to set.
+     */
+    private void setFFCoefficients(ClosedLoopSlot pidSlot, TrcPidController.FFCoefficients ffCoeffs)
+    {
+        double units = getControllerUnits(pidSlot);
+
+        config.closedLoop.feedForward.sva(ffCoeffs.kS, ffCoeffs.kV/units, ffCoeffs.kA/units, pidSlot);
+        recordResponseCode(
+            "setFFCoefficients",
+            motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+    }   //setFFCoefficients
+
+    /**
+     * This method returns the FeedForward coefficients of the specified slot.
+     *
+     * @param pidSlot specifies the PID slot.
+     * @return FeedForward coefficients of the specified slot.
+     */
+    private TrcPidController.FFCoefficients getFFCoefficients(ClosedLoopSlot pidSlot)
+    {
+        double units = getControllerUnits(pidSlot);
+
+        return new TrcPidController.FFCoefficients(
+            motor.configAccessor.closedLoop.feedForward.getkS(pidSlot),
+            motor.configAccessor.closedLoop.feedForward.getkV(pidSlot)*units,
+            motor.configAccessor.closedLoop.feedForward.getkA(pidSlot)*units);
+    }   //getFFCoefficients
 
     /**
      * This method sets the PID coefficients of the motor controller's velocity PID controller.
@@ -929,7 +964,7 @@ public class FrcCANSparkMax extends TrcMotor
     @Override
     public void setMotorVelocityFFCoefficients(TrcPidController.FFCoefficients ffCoeffs)
     {
-        throw new UnsupportedOperationException("Controller does not support FeedForward coefficients.");
+        setFFCoefficients(PIDSLOT_VELOCITY, ffCoeffs);
     }   //setMotorVelocityFFCoefficients
 
     /**
@@ -940,7 +975,7 @@ public class FrcCANSparkMax extends TrcMotor
     @Override
     public TrcPidController.FFCoefficients getMotorVelocityFFCoefficients()
     {
-        throw new UnsupportedOperationException("Controller does not support FeedForward coefficients.");
+        return getFFCoefficients(PIDSLOT_VELOCITY);
     }   //getMotorVelocityFFCoefficients
 
     /**
@@ -951,7 +986,7 @@ public class FrcCANSparkMax extends TrcMotor
     @Override
     public void setMotorPositionFFCoefficients(TrcPidController.FFCoefficients ffCoeffs)
     {
-        throw new UnsupportedOperationException("Controller does not support FeedForward coefficients.");
+        setFFCoefficients(PIDSLOT_POSITION, ffCoeffs);
     }   //setMotorPositionFFCoefficients
 
     /**
@@ -962,7 +997,7 @@ public class FrcCANSparkMax extends TrcMotor
     @Override
     public TrcPidController.FFCoefficients getMotorPositionFFCoefficients()
     {
-        throw new UnsupportedOperationException("Controller does not support FeedForward coefficients.");
+        return getFFCoefficients(PIDSLOT_POSITION);
     }   //getMotorPositionFFCoefficients
 
     /**
@@ -1023,6 +1058,30 @@ public class FrcCANSparkMax extends TrcMotor
     {
         return motor.configAccessor.getVoltageCompensationEnabled();
     }   //isVoltageCompensationEnabled
+
+    /**
+     * This method returns how many volts the motor controller applies when the output of its own PID controller is 1.
+     * The output is motor power, and full power is the nominal voltage with voltage compensation.
+     *
+     * @return volts per unit of PID output.
+     */
+    @Override
+    protected Double getMotorPidOutputVolts()
+    {
+        return isVoltageCompensationEnabled()?
+            motor.configAccessor.getVoltageCompensation(): TrcUtil.BATTERY_NOMINAL_VOLTAGE;
+    }   //getMotorPidOutputVolts
+
+    /**
+     * This method returns how many volts the motor controller applies when the output of its own FeedForward is 1.
+     *
+     * @return 1.0, the FeedForward is always in volts.
+     */
+    @Override
+    protected Double getMotorFFOutputVolts()
+    {
+        return 1.0;
+    }   //getMotorFFOutputVolts
 
     /**
      * This method enables the native motion profile (MAXMotion) for the motor's native position and velocity

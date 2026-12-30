@@ -49,6 +49,7 @@ import com.ctre.phoenix6.signals.ReverseLimitTypeValue;
 import com.ctre.phoenix6.signals.ReverseLimitValue;
 
 import trclib.controller.TrcPidController;
+import trclib.dataprocessor.TrcUtil;
 import trclib.motor.TrcMotor;
 
 public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends TrcMotor
@@ -1131,6 +1132,18 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     {
         return batteryNominalVoltage != null;
     }   //isVoltageCompensationEnabled
+
+    /**
+     * This method returns how many volts the motor controller applies when the output of its own PID controller is 1.
+     * The gains (FeedForward too) are in volts with voltage compensation, in motor power without it.
+     *
+     * @return volts per unit of PID output.
+     */
+    @Override
+    protected Double getMotorPidOutputVolts()
+    {
+        return batteryNominalVoltage != null? 1.0: TrcUtil.BATTERY_NOMINAL_VOLTAGE;
+    }   //getMotorPidOutputVolts
 
     /**
      * This method enables the native motion profile (Motion Magic) for the motor's native position and velocity

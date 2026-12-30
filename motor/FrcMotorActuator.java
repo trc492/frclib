@@ -271,9 +271,9 @@ public class FrcMotorActuator
         }   //setUpperLimitSwitch
 
         /**
-         * This method sets the external encoder parameters.
+         * This method sets the external encoder. It keeps the direction the encoder is set to.
          *
-         * @param encoder specifies the external analog encoder.
+         * @param encoder specifies the external encoder.
          * @return this object for chaining.
          */
         public Params setExternalEncoder(TrcEncoder encoder)
@@ -283,6 +283,7 @@ public class FrcMotorActuator
                 throw new IllegalStateException("Can only specify encoder or encode name but not both.");
             }
             this.externalEncoder = encoder;
+            this.externalEncoderInverted = encoder.isInverted();
             return this;
         }   //setExternalEncoder
 
@@ -294,7 +295,8 @@ public class FrcMotorActuator
          * @param inverted specifies true if the encoder is inverted, false otherwise.
          * @param channel specifies channel/ID if there is an external encoder, -1 otherwise.
          * @param canBusName specifies the CAN Bus name the encoder is connected to, set to null for default.
-         * @param wrapped specifies true if the encoder value is wrapped, false otherwise.
+         * @param wrapped specifies true to count the turns of an analog encoder on a mechanism that turns it more
+         *        than once, false if the position within one turn is enough. Not used by the CAN encoders.
          * @return this object for chaining.
          */
         public Params setExternalEncoder(
@@ -444,7 +446,7 @@ public class FrcMotorActuator
                 params.externalEncoder:
                 FrcEncoder.createEncoder(
                     params.externalEncoderName, params.externalEncoderType, params.externalEncoderInverted,
-                    params.externalEncoderChannel, params.externalEncoderCanBusName);
+                    params.externalEncoderChannel, params.externalEncoderCanBusName, params.externalEncoderWrapped);
 
         TrcMotor.ExternalSensors sensors = null;
         if (lowerLimitSwitch != null || upperLimitSwitch != null || encoder != null)
