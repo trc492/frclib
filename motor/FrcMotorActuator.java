@@ -33,6 +33,8 @@ import trclib.dataprocessor.TrcUtil;
 import trclib.motor.TrcMotor;
 import trclib.sensor.TrcDigitalInput;
 import trclib.sensor.TrcEncoder;
+import trclib.simulation.TrcSimMotor;
+import trclib.simulation.TrcSimulator;
 
 /**
  * This class creates an FRC platform specific motor with the specified parameters.
@@ -432,13 +434,67 @@ public class FrcMotorActuator
      * to factory default first, so that a motor taken from another robot starts in a known state. This erases any
      * setting made outside the code (e.g. with Phoenix Tuner X or the REV Hardware Client): every setting the robot
      * needs must be set by code (e.g. absolute encoder zero offsets in code parameters, as the swerve steer zero
-     * calibration does).
+     * calibration does). In simulation, it creates a simulated motor whatever the motor type is (see TrcSimulator).
      *
      * @param motorInfo specifies the motor info.
      * @param sensors specifies external sensors, can be null if none.
      * @return created motor.
      */
     public TrcMotor createMotor(MotorInfo motorInfo, TrcMotor.ExternalSensors sensors)
+    {
+        TrcMotor motor =
+            TrcSimulator.isHardwareSimulated()?
+                createSimMotor(motorInfo, sensors): createRealMotor(motorInfo, sensors);
+
+        if (motor != null)
+        {
+            // Perform motor configurations here.
+            // Most of the configurations are supported by all motors, but some may not and may throw
+            // UnsupportedOperationException. For those configurations, we will put them in a try-catch
+            // block and ignore the exception.
+            motor.setMotorInverted(motorInfo.inverted);
+
+            if (motorInfo.voltageCompEnabled)
+            {
+                motor.setVoltageCompensationEnabled(TrcUtil.BATTERY_NOMINAL_VOLTAGE);
+            }
+
+            try
+            {
+                motor.setBrakeModeEnabled(motorInfo.brakeModeEnabled);
+            }
+            catch (UnsupportedOperationException e)
+            {
+            }
+        }
+
+        return motor;
+    }   //createMotor
+
+    /**
+     * This method creates a simulated motor that moves the mechanism added for it (see TrcSimulator.addMechanism).
+     *
+     * @param motorInfo specifies the motor info.
+     * @param sensors specifies external sensors, can be null if none.
+     * @return created motor.
+     */
+    private TrcMotor createSimMotor(MotorInfo motorInfo, TrcMotor.ExternalSensors sensors)
+    {
+        TrcSimMotor motor = new TrcSimMotor(motorInfo.name, TrcSimulator.getMechanism(motorInfo.name), sensors);
+        // With voltage compensation, PID control of a TalonFX calculates volts, the one of the others motor power.
+        motor.setPidOutputInVolts(motorInfo.motorType == MotorType.CanTalonFx);
+
+        return motor;
+    }   //createSimMotor
+
+    /**
+     * This method creates a real motor.
+     *
+     * @param motorInfo specifies the motor info.
+     * @param sensors specifies external sensors, can be null if none.
+     * @return created motor, null if the motor type is unknown.
+     */
+    private TrcMotor createRealMotor(MotorInfo motorInfo, TrcMotor.ExternalSensors sensors)
     {
         TrcMotor motor;
 
@@ -487,29 +543,7 @@ public class FrcMotorActuator
                 break;
         }
 
-        if (motor != null)
-        {
-            // Perform motor configurations here.
-            // Most of the configurations are supported by all motors, but some may not and may throw
-            // UnsupportedOperationException. For those configurations, we will put them in a try-catch
-            // block and ignore the exception.
-            motor.setMotorInverted(motorInfo.inverted);
-
-            if (motorInfo.voltageCompEnabled)
-            {
-                motor.setVoltageCompensationEnabled(TrcUtil.BATTERY_NOMINAL_VOLTAGE);
-            }
-
-            try
-            {
-                motor.setBrakeModeEnabled(motorInfo.brakeModeEnabled);
-            }
-            catch (UnsupportedOperationException e)
-            {
-            }
-        }
-
         return motor;
-    }   //createMotor
+    }   //createRealMotor
 
 }   //class FrcMotorActuator

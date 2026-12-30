@@ -23,6 +23,7 @@
 package frclib.drivebase;
 
 import org.wpilib.command2.SubsystemBase;
+import org.wpilib.math.system.DCMotor;
 
 import java.util.function.Function;
 
@@ -36,6 +37,9 @@ import trclib.motor.TrcMotor;
 import trclib.pathdrive.TrcPidDrive;
 import trclib.pathdrive.TrcPurePursuitDrive;
 import trclib.sensor.TrcGyro;
+import trclib.simulation.TrcSimGyro;
+import trclib.simulation.TrcSimMechanism;
+import trclib.simulation.TrcSimulator;
 import trclib.vision.TrcVision;
 
 /**
@@ -114,6 +118,9 @@ public class FrcRobotBase extends SubsystemBase
         public TrcVision.CameraInfo[] camInfos = null;
         // Miscellaneous
         public LEDInfo[] ledInfos = null;
+        // Only used in simulation: robot mass in kg and the data of one drive or steer motor.
+        public double simRobotMass = 60.0;
+        public DCMotor simMotor = DCMotor.getKrakenX60Foc(1);
 
         /**
          * This methods sets Pigeon2 IMU info.
@@ -330,7 +337,25 @@ public class FrcRobotBase extends SubsystemBase
             return this;
         }   //setIndicators
 
+        /**
+         * This method sets the data of the drive base that only the simulation needs. The default is a robot of 60 kg
+         * with Kraken X60 motors.
+         *
+         * @param robotMass specifies the mass of the robot with battery and bumpers in kg.
+         * @param motor specifies the data of one drive motor, it is also used for the steer motors.
+         * @return this object for chaining.
+         */
+        public RobotInfo setSimulationInfo(double robotMass, DCMotor motor)
+        {
+            this.simRobotMass = robotMass;
+            this.simMotor = motor;
+            return this;
+        }   //setSimulationInfo
+
     }   //class RobotInfo
+
+    // Typical motor voltage it takes to get a robot moving, for simulation.
+    private static final double SIM_DRIVE_FRICTION = 0.25;
 
     public final RobotInfo robotInfo;
     public final TrcGyro imu;
@@ -352,6 +377,15 @@ public class FrcRobotBase extends SubsystemBase
         driveMotors = new TrcMotor[robotInfo.driveMotorNames.length];
         for (int i = 0; i < driveMotors.length; i++)
         {
+            if (TrcSimulator.isHardwareSimulated() && robotInfo.driveMotorPosScale != null)
+            {
+                TrcSimulator.addMechanism(
+                    robotInfo.driveMotorNames[i],
+                    TrcSimMechanism.createDriveWheel(
+                        robotInfo.simMotor, robotInfo.driveMotorPosScale, robotInfo.simRobotMass/driveMotors.length)
+                    .setFriction(SIM_DRIVE_FRICTION));
+            }
+
             FrcMotorActuator.Params motorParams= new FrcMotorActuator.Params()
                 .setPrimaryMotor(
                     robotInfo.driveMotorNames[i], robotInfo.driveMotorType, robotInfo.driveMotorInverted[i], true,
@@ -397,7 +431,7 @@ public class FrcRobotBase extends SubsystemBase
     }   //cancel
 
     /**
-     * This method creates the IMU from the info in RobotInfo.
+     * This method creates the IMU from the info in RobotInfo, or a simulated one in simulation.
      *
      * @param robotInfo specifies the robot info.
      * @return created IMU.
@@ -405,6 +439,11 @@ public class FrcRobotBase extends SubsystemBase
     private TrcGyro createIMU(RobotInfo robotInfo)
     {
         TrcGyro imu;
+
+        if (TrcSimulator.isHardwareSimulated())
+        {
+            return new TrcSimGyro(robotInfo.imuName);
+        }
 
         switch (robotInfo.imuType)
         {

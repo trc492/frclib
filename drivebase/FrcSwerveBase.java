@@ -33,9 +33,14 @@ import trclib.drivebase.TrcDriveBase.MotorIndex;
 import trclib.drivebase.TrcSwerveDrive;
 import trclib.drivebase.TrcSwerveModule;
 import trclib.drivebase.TrcSwerveSteerCalibration;
+import trclib.drivebase.TrcWheelOdometry;
 import trclib.motor.TrcMotor;
 import trclib.robotcore.TrcDbgTrace;
 import trclib.sensor.TrcEncoder;
+import trclib.simulation.TrcSimEncoder;
+import trclib.simulation.TrcSimMechanism;
+import trclib.simulation.TrcSimSwerveDrive;
+import trclib.simulation.TrcSimulator;
 
 /**
  * This class creates the FrcSwerve drive base subsystem that consists of wheel motors and related objects for
@@ -192,6 +197,9 @@ public class FrcSwerveBase extends FrcRobotBase
     }   //class SwerveInfo
 
     private static final String moduleName = FrcSwerveBase.class.getSimpleName();
+    // Typical inertia of the steering of a wheel in kg*m^2 and the motor voltage it takes to turn it, for simulation.
+    private static final double SIM_STEER_INERTIA = 0.02;
+    private static final double SIM_STEER_FRICTION = 0.2;
 
     public final TrcDbgTrace tracer;
     public final SwerveInfo swerveInfo;
@@ -222,9 +230,13 @@ public class FrcSwerveBase extends FrcRobotBase
         steerZerosInEncoders =
             swerveInfo.steerEncoderMode == SteerEncoderMode.CtreFusedCanCoder ||
             swerveInfo.steerEncoderMode == SteerEncoderMode.CtreSyncCanCoder;
+        if (TrcSimulator.isHardwareSimulated())
+        {
+            addSimSteerMechanisms();
+        }
         steerEncoders = createSteerEncoders();
         steerMotors = createSteerMotors();
-        if (steerZerosInEncoders)
+        if (steerZerosInEncoders && !TrcSimulator.isHardwareSimulated())
         {
             configureCtreSteerFeedback();
         }
@@ -234,8 +246,53 @@ public class FrcSwerveBase extends FrcRobotBase
             swerveInfo.baseParams.maxWheelVelocity, swerveInfo.maxTurnVelocity,
             swerveModules[MotorIndex.FrontLeft.value], swerveModules[MotorIndex.FrontRight.value],
             swerveModules[MotorIndex.BackLeft.value], swerveModules[MotorIndex.BackRight.value]);
+        if (TrcSimulator.isHardwareSimulated() && swerveInfo.driveMotorPosScale != null)
+        {
+            createSimDriveBase();
+        }
         super.configDriveBase(driveBase);
     }   //FrcSwerveBase
+
+    /**
+     * This method adds the steering of each wheel to the simulation. All wheels point forward at the start.
+     */
+    private void addSimSteerMechanisms()
+    {
+        // Turns of the steer motor's position sensor per turn of the wheel. It is 1.0 if the sensor is on the wheel
+        // (e.g. CtreFusedCanCoder), the gears are then between the motor and the sensor.
+        double sensorRatio = 360.0/swerveInfo.steerMotorPosScale;
+
+        for (String motorName: swerveInfo.steerMotorNames)
+        {
+            TrcSimulator.addMechanism(
+                motorName,
+                TrcSimMechanism.createRotary(
+                    swerveInfo.simMotor.withReduction(swerveInfo.steerGearRatio/sensorRatio), sensorRatio,
+                    SIM_STEER_INERTIA, null, null)
+                .setFriction(SIM_STEER_FRICTION));
+        }
+    }   //addSimSteerMechanisms
+
+    /**
+     * This method creates the simulated drive base that moves the robot when its wheels turn.
+     */
+    private void createSimDriveBase()
+    {
+        TrcSimMechanism[] driveMechanisms = new TrcSimMechanism[driveMotors.length];
+        TrcSimMechanism[] steerMechanisms = new TrcSimMechanism[steerMotors.length];
+
+        for (int i = 0; i < driveMechanisms.length; i++)
+        {
+            driveMechanisms[i] = TrcSimulator.getMechanism(swerveInfo.driveMotorNames[i]);
+            steerMechanisms[i] = TrcSimulator.getMechanism(swerveInfo.steerMotorNames[i]);
+        }
+
+        TrcSimulator.setDriveBase(
+            new TrcSimSwerveDrive(
+                driveMechanisms, steerMechanisms,
+                TrcWheelOdometry.getWheelLocations(
+                    swerveInfo.baseParams.wheelBaseWidth, swerveInfo.baseParams.wheelBaseLength)));
+    }   //createSimDriveBase
 
     /**
      * This method creates and configures all steer encoders.
@@ -248,12 +305,19 @@ public class FrcSwerveBase extends FrcRobotBase
 
         for (int i = 0; i < encoders.length; i++)
         {
-            encoders[i] = FrcEncoder.createEncoder(
-                swerveInfo.steerEncoderNames[i], swerveInfo.steerEncoderType, swerveInfo.steerEncoderInverted[i],
-                swerveInfo.steerEncoderIds[i], swerveInfo.steerEncoderCanBusName);
             // In the CTRE modes, the zero is the CANcoder magnet offset (see configureCtreSteerFeedback).
-            encoders[i].setScaleAndOffset(
-                swerveInfo.steerEncoderScale, 0.0, steerZerosInEncoders? 0.0: steerCalibration.getZero(i));
+            double zeroOffset = steerZerosInEncoders? 0.0: steerCalibration.getZero(i);
+
+            encoders[i] =
+                TrcSimulator.isHardwareSimulated()?
+                    new TrcSimEncoder(
+                        swerveInfo.steerEncoderNames[i], TrcSimulator.getMechanism(swerveInfo.steerMotorNames[i]),
+                        zeroOffset):
+                    FrcEncoder.createEncoder(
+                        swerveInfo.steerEncoderNames[i], swerveInfo.steerEncoderType,
+                        swerveInfo.steerEncoderInverted[i], swerveInfo.steerEncoderIds[i],
+                        swerveInfo.steerEncoderCanBusName);
+            encoders[i].setScaleAndOffset(swerveInfo.steerEncoderScale, 0.0, zeroOffset);
         }
 
         return encoders;
@@ -336,7 +400,11 @@ public class FrcSwerveBase extends FrcRobotBase
     {
         if (steerZerosInEncoders)
         {
-            ((FrcCANCoder) steerEncoders[index]).setZeroOffset(zero);
+            // A simulated encoder has no magnet offset, its zero is always right.
+            if (steerEncoders[index] instanceof FrcCANCoder)
+            {
+                ((FrcCANCoder) steerEncoders[index]).setZeroOffset(zero);
+            }
         }
         else
         {
