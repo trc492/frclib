@@ -573,18 +573,6 @@ public class FrcRobotBase extends SubsystemBase
         {
             driveBase.setDriveBaseOdometry(robotInfo.odometryCreator.apply(this));
         }
-
-        // if (robotInfo.xTippingPidCoeffs != null && robotInfo.yTippingPidCoeffs)
-        // {
-        //     driveBase.enableAntiTipping(
-        //         robotInfo.xTippingPidCoeffs, robotInfo.xTippingPidTolerance, this::getGyroRoll,
-        //         robotInfo.yTippingPidCoeffs, robotInfo.yTippingPidTolerance, this::getGyroPitch);
-        // }
-        // else if (robotInfo.yTippingPidCoeffs)
-        // {
-        //     driveBase.enableAntiTipping(
-        //         robotInfo.yTippingPidCoeffs, robotInfo.yTippingPidTolerance, this::getGyroPitch);
-        // }
     }   //configDriveBase
 
     /**
