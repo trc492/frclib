@@ -42,6 +42,8 @@ import trclib.simulation.TrcSimulator;
  */
 public class FrcMotorActuator
 {
+    private static boolean revFirmwareEnabled = true;
+
     public enum MotorType
     {
         CanTalonFx,
@@ -523,7 +525,7 @@ public class FrcMotorActuator
                 params.primaryMotor.name + ": " + motorType + " can't use an absolute encoder wired to it.");
         }
 
-        if (motor instanceof FrcCANSparkMax)
+        if (motor instanceof FrcCANSparkMax && !TrcSimulator.isHardwareSimulated())
         {
             ((FrcCANSparkMax) motor).enableAbsoluteEncoder(
                 params.motorAbsoluteEncoderInverted, params.motorAbsoluteEncoderZeroOffset);
@@ -563,7 +565,7 @@ public class FrcMotorActuator
                 " can't sync its encoder to an absolute encoder wired to it.");
         }
 
-        if (motor instanceof FrcCANSparkMax)
+        if (motor instanceof FrcCANSparkMax && !TrcSimulator.isHardwareSimulated())
         {
             Double reading = ((FrcCANSparkMax) motor).readAbsoluteEncoder(
                 params.motorAbsoluteEncoderInverted, params.motorAbsoluteEncoderZeroOffset);
@@ -637,7 +639,20 @@ public class FrcMotorActuator
     }   //createMotor
 
     /**
-     * This method creates a simulated motor that moves the mechanism added for it (see TrcSimulator.addMechanism).
+     * This method chooses how a SPARK MAX is simulated from now on. The firmware of REV is exact but takes about 16
+     * microseconds for each motor in every millisecond, so turn it off for many fast runs.
+     *
+     * @param enabled specifies true to use the simulated firmware of REV (default), false to use TrcSimMotor.
+     */
+    public static void setRevFirmwareEnabled(boolean enabled)
+    {
+        revFirmwareEnabled = enabled;
+    }   //setRevFirmwareEnabled
+
+    /**
+     * This method creates a simulated motor that moves the mechanism added for it (see TrcSimulator.addMechanism). A
+     * SPARK MAX on the CAN bus has the simulated firmware of REV (see setRevFirmwareEnabled), all others are a
+     * TrcSimMotor.
      *
      * @param motorInfo specifies the motor info.
      * @param sensors specifies external sensors, can be null if none.
@@ -645,7 +660,18 @@ public class FrcMotorActuator
      */
     private TrcMotor createSimMotor(MotorInfo motorInfo, TrcMotor.ExternalSensors sensors)
     {
-        TrcSimMotor motor = new TrcSimMotor(motorInfo.name, TrcSimulator.getMechanism(motorInfo.name), sensors);
+        TrcSimMechanism mechanism = TrcSimulator.getMechanism(motorInfo.name);
+
+        if (motorInfo.motorType == MotorType.CanSparkMax && revFirmwareEnabled)
+        {
+            TrcMotor sparkMax = new FrcSimSparkMax(
+                motorInfo.name, motorInfo.motorId, motorInfo.canBusName,
+                motorInfo.sparkMaxParams != null && motorInfo.sparkMaxParams.brushless, mechanism, sensors);
+            sparkMax.resetFactoryDefault();
+            return sparkMax;
+        }
+
+        TrcSimMotor motor = new TrcSimMotor(motorInfo.name, mechanism, sensors);
         // The gains of a TalonFX have other output units than the ones of a SPARK MAX.
         motor.setPidOutputInVolts(motorInfo.motorType == MotorType.CanTalonFx);
 
