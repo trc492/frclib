@@ -39,6 +39,8 @@ import com.revrobotics.spark.config.LimitSwitchConfig.Type;
 import com.revrobotics.spark.config.SparkBaseConfig.IdleMode;
 import com.revrobotics.util.Signal;
 
+import org.wpilib.driverstation.RobotState;
+
 import trclib.controller.TrcPidController;
 import trclib.dataprocessor.TrcUtil;
 import trclib.motor.TrcMotor;
@@ -141,6 +143,10 @@ public class FrcCANSparkMax extends TrcMotor
         relativeEncoder = motor.getEncoder();
         absoluteEncoder = null;
         config.closedLoop.feedbackSensor(FeedbackSensor.kPrimaryEncoder);
+        // By default, the motor controller only starts sending a reading after it was asked for, so the first reading
+        // would be 0.
+        config.signals.primaryEncoderPositionAlwaysOn(true);
+        config.signals.primaryEncoderVelocityAlwaysOn(true);
     }   //initConfig
 
     /**
@@ -183,6 +189,25 @@ public class FrcCANSparkMax extends TrcMotor
     }   //recordResponseCode
 
     /**
+     * This method sends the whole configuration to the motor controller. It also saves it in the flash memory of the
+     * motor controller, so the settings survive a brownout, but only while the robot is disabled: the motor controller
+     * refuses to save while it is enabled. A setting changed while enabled works, but it is lost when the motor
+     * controller loses power.
+     *
+     * @param operation specifies the operation for the trace if it fails.
+     * @param resetMode specifies whether to reset the safe parameters to their defaults first.
+     * @return error code returned by the motor controller.
+     */
+    private REVLibError configure(String operation, ResetMode resetMode)
+    {
+        return recordResponseCode(
+            operation,
+            motor.configure(
+                config, resetMode,
+                RobotState.isEnabled()? PersistMode.kNoPersistParameters: PersistMode.kPersistParameters));
+    }   //configure
+
+    /**
      * This method enables the absolute encoder support of the SparkMax and provides the configuration parameters. The
      * position is in rotations. Use setPositionSensorScaleAndOffset to scale it to other units.
      *
@@ -203,9 +228,10 @@ public class FrcCANSparkMax extends TrcMotor
             config.absoluteEncoder.zeroOffset(zeroOffset);
         }
         config.closedLoop.feedbackSensor(FeedbackSensor.kAbsoluteEncoder);
-        recordResponseCode(
-            "enableAbsoluteEncoder",
-            motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+        // The same as for the motor's own encoder in initConfig.
+        config.signals.absoluteEncoderPositionAlwaysOn(true);
+        config.signals.absoluteEncoderVelocityAlwaysOn(true);
+        configure("enableAbsoluteEncoder", ResetMode.kNoResetSafeParameters);
     }   //enableAbsoluteEncoder
 
     /**
@@ -216,9 +242,7 @@ public class FrcCANSparkMax extends TrcMotor
         relativeEncoder = motor.getEncoder();
         absoluteEncoder = null;
         config.closedLoop.feedbackSensor(FeedbackSensor.kPrimaryEncoder);
-        recordResponseCode(
-            "disableAbsoluteEncoder",
-            motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+        configure("disableAbsoluteEncoder", ResetMode.kNoResetSafeParameters);
     }   //disableAbsoluteEncoder
 
     /**
@@ -238,9 +262,7 @@ public class FrcCANSparkMax extends TrcMotor
         config.absoluteEncoder.zeroOffset(zeroOffset);
         config.signals.absoluteEncoderPositionPeriodMs(ABS_ENCODER_PERIOD);
         config.signals.absoluteEncoderPositionAlwaysOn(true);
-        recordResponseCode(
-            "readAbsoluteEncoder",
-            motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+        configure("readAbsoluteEncoder", ResetMode.kNoResetSafeParameters);
         TrcTimer.sleep(ABS_ENCODER_CONFIG_TIME);
 
         double timeoutTime = TrcTimer.getCurrentTime() + ABS_ENCODER_TIMEOUT;
@@ -305,9 +327,7 @@ public class FrcCANSparkMax extends TrcMotor
     {
         prevPowerLimit = null;
         initConfig();
-        recordResponseCode(
-            "resetFactoryDefault",
-            motor.configure(config, ResetMode.kResetSafeParameters, PersistMode.kPersistParameters));
+        configure("resetFactoryDefault", ResetMode.kResetSafeParameters);
     }   //resetFactoryDefault
 
     /**
@@ -332,9 +352,7 @@ public class FrcCANSparkMax extends TrcMotor
     public void setCurrentLimit(double currentLimit, double triggerThresholdCurrent, double triggerThresholdTime)
     {
         config.smartCurrentLimit((int) currentLimit);
-        recordResponseCode(
-            "setCurrentLimit",
-            motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+        configure("setCurrentLimit", ResetMode.kNoResetSafeParameters);
     }   //setCurrentLimit
 
     /**
@@ -370,9 +388,7 @@ public class FrcCANSparkMax extends TrcMotor
     public void setCloseLoopRampRate(double rampTime)
     {
         config.closedLoopRampRate(rampTime);
-        recordResponseCode(
-            "setClosedLoopRampRate",
-             motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+        configure("setClosedLoopRampRate", ResetMode.kNoResetSafeParameters);
     }   //setCloseLoopRampRate
 
     /**
@@ -384,9 +400,7 @@ public class FrcCANSparkMax extends TrcMotor
     public void setOpenLoopRampRate(double rampTime)
     {
         config.openLoopRampRate(rampTime);
-        recordResponseCode(
-            "setOpenLoopRampRate",
-             motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+        configure("setOpenLoopRampRate", ResetMode.kNoResetSafeParameters);
     }   //setOpenLoopRampRate
 
     /**
@@ -401,9 +415,7 @@ public class FrcCANSparkMax extends TrcMotor
     public void setBrakeModeEnabled(boolean enabled)
     {
         config.idleMode(enabled? IdleMode.kBrake: IdleMode.kCoast);
-        recordResponseCode(
-            "setIdleMode",
-            motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+        configure("setIdleMode", ResetMode.kNoResetSafeParameters);
     }   //setBrakeModeEnabled
 
     /**
@@ -417,9 +429,7 @@ public class FrcCANSparkMax extends TrcMotor
         // sparkMaxRevLimitSwitch = motor.getReverseLimitSwitch();
         config.limitSwitch.reverseLimitSwitchType(normalClose? Type.kNormallyClosed: Type.kNormallyOpen);
         config.limitSwitch.reverseLimitSwitchTriggerBehavior(Behavior.kStopMovingMotor);
-        recordResponseCode(
-            "enableRevLimitSwitch",
-            motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+        configure("enableRevLimitSwitch", ResetMode.kNoResetSafeParameters);
     }   //enableMotorRevLimitSwitch
 
     /**
@@ -433,9 +443,7 @@ public class FrcCANSparkMax extends TrcMotor
         // sparkMaxFwdLimitSwitch = motor.getForwardLimitSwitch();
         config.limitSwitch.forwardLimitSwitchType(normalClose? Type.kNormallyClosed: Type.kNormallyOpen);
         config.limitSwitch.forwardLimitSwitchTriggerBehavior(Behavior.kStopMovingMotor);
-        recordResponseCode(
-            "enableFwdLimitSwitch",
-            motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+        configure("enableFwdLimitSwitch", ResetMode.kNoResetSafeParameters);
     }   //enableMotorFwdLimitSwitch
 
     /**
@@ -445,9 +453,7 @@ public class FrcCANSparkMax extends TrcMotor
     public void disableMotorRevLimitSwitch()
     {
         config.limitSwitch.reverseLimitSwitchTriggerBehavior(Behavior.kKeepMovingMotor);
-        recordResponseCode(
-            "disableRevLimitSwitch",
-            motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+        configure("disableRevLimitSwitch", ResetMode.kNoResetSafeParameters);
     }   //disableMotorRevLimitSwitch
 
     /**
@@ -457,9 +463,7 @@ public class FrcCANSparkMax extends TrcMotor
     public void disableMotorFwdLimitSwitch()
     {
         config.limitSwitch.forwardLimitSwitchTriggerBehavior(Behavior.kKeepMovingMotor);
-        recordResponseCode(
-            "disableFwdLimitSwitch",
-            motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+        configure("disableFwdLimitSwitch", ResetMode.kNoResetSafeParameters);
     }   //disableMotorFwdLimitSwitch
 
     /**
@@ -549,9 +553,7 @@ public class FrcCANSparkMax extends TrcMotor
         {
             config.softLimit.reverseSoftLimitEnabled(false);
         }
-        recordResponseCode(
-            "setReverseSoftLimit",
-            motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+        configure("setReverseSoftLimit", ResetMode.kNoResetSafeParameters);
     }   //setMotorRevSoftPositionLimit
 
     /**
@@ -571,9 +573,7 @@ public class FrcCANSparkMax extends TrcMotor
         {
             config.softLimit.forwardSoftLimitEnabled(false);
         }
-        recordResponseCode(
-            "setForwardSoftLimit",
-            motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+        configure("setForwardSoftLimit", ResetMode.kNoResetSafeParameters);
 
     }   //setMotorFwdSoftPositionLimit
 
@@ -596,9 +596,7 @@ public class FrcCANSparkMax extends TrcMotor
         {
             config.encoder.inverted(inverted);
         }
-        recordResponseCode(
-            "setEncoderInverted",
-            motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+        configure("setEncoderInverted", ResetMode.kNoResetSafeParameters);
     }   //setMotorPositionSensorInverted
 
     /**
@@ -639,9 +637,7 @@ public class FrcCANSparkMax extends TrcMotor
                                         -positionChange: positionChange);
                 // The offset must be at least 0 and less than 1 rotation.
                 config.absoluteEncoder.zeroOffset(newOffset - Math.floor(newOffset));
-                recordResponseCode(
-                    "absEncoderReset",
-                    motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+                configure("absEncoderReset", ResetMode.kNoResetSafeParameters);
             }
             else if (relativeEncoder != null)
             {
@@ -674,7 +670,7 @@ public class FrcCANSparkMax extends TrcMotor
     public void setMotorInverted(boolean inverted)
     {
         config.inverted(inverted);
-        motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters);
+        configure("setMotorInverted", ResetMode.kNoResetSafeParameters);
     }   //setMotorInverted
 
     /**
@@ -838,9 +834,7 @@ public class FrcCANSparkMax extends TrcMotor
             pidCoeffs.kP/units, pidCoeffs.kI/units/MSEC_PER_SEC, pidCoeffs.kD/units*MSEC_PER_SEC, pidSlot);
         config.closedLoop.feedForward.kV(pidCoeffs.kF/RPM_PER_RPS, pidSlot);
         config.closedLoop.iZone(pidCoeffs.iZone*units, pidSlot);
-        recordResponseCode(
-            "setPIDF",
-            motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+        configure("setPIDF", ResetMode.kNoResetSafeParameters);
     }   //setPidCoefficients
 
     /**
@@ -872,9 +866,7 @@ public class FrcCANSparkMax extends TrcMotor
     private void setFFCoefficients(ClosedLoopSlot pidSlot, TrcPidController.FFCoefficients ffCoeffs)
     {
         config.closedLoop.feedForward.sva(ffCoeffs.kS, ffCoeffs.kV/RPM_PER_RPS, ffCoeffs.kA/RPM_PER_RPS, pidSlot);
-        recordResponseCode(
-            "setFFCoefficients",
-            motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+        configure("setFFCoefficients", ResetMode.kNoResetSafeParameters);
     }   //setFFCoefficients
 
     /**
@@ -1044,9 +1036,7 @@ public class FrcCANSparkMax extends TrcMotor
         {
             config.disableVoltageCompensation();
         }
-        recordResponseCode(
-            "setVoltageCompensation",
-            motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+        configure("setVoltageCompensation", ResetMode.kNoResetSafeParameters);
     }   //setVoltageCompensationEnabled
 
     /**
@@ -1087,11 +1077,16 @@ public class FrcCANSparkMax extends TrcMotor
     /**
      * This method enables the native motion profile (MAXMotion) for the motor's native position and velocity
      * control. For a software motion profile with software PID control, see TrcMotor.enableMotionProfile.
+     * <p>
+     * The motor must be able to follow the profile: give the position control a kF (or kV). If the motor lags behind by
+     * more than the tolerance, the motor controller restarts the profile from where the motor is, again and again, so
+     * it moves much slower than asked for. REV recommends to start with 1 rotation.
      *
      * @param velocity specifies cruise velocity in the unit of rps.
      * @param acceleration specifies acceleration in the unit of rot per sec^2.
      * @param jerk not applicable.
-     * @param tolerance specifies the allowed profile error in the unit of rot.
+     * @param tolerance specifies how far the motor may be off the profile in the unit of rot. It is not the tolerance
+     *        of the target position.
      */
     @Override
     public void enableNativeMotionProfile(double velocity, double acceleration, double jerk, double tolerance)
@@ -1101,10 +1096,7 @@ public class FrcCANSparkMax extends TrcMotor
                                 .maxAcceleration(acceleration*RPM_PER_RPS, PIDSLOT_POSITION)
                                 .allowedProfileError(tolerance, PIDSLOT_POSITION)
                                 .maxAcceleration(acceleration*RPM_PER_RPS, PIDSLOT_VELOCITY);
-        if (recordResponseCode(
-                "setMotionProfile",
-                motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters)) ==
-            REVLibError.kOk)
+        if (configure("setMotionProfile", ResetMode.kNoResetSafeParameters) == REVLibError.kOk)
         {
             useMotionProfile = true;
         }
@@ -1134,8 +1126,7 @@ public class FrcCANSparkMax extends TrcMotor
         {
             ((FrcCANSparkMax) otherMotor).addFollower(this, scale, true);
             config.follow(((FrcCANSparkMax) otherMotor).motor, inverted);
-            recordResponseCode(
-                "follow", motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
+            configure("follow", ResetMode.kNoResetSafeParameters);
         }
         else
         {
