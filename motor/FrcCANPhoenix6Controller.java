@@ -281,7 +281,9 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     @Override
     public void setCloseLoopRampRate(double rampTime)
     {
+        // Phoenix 6 has a ramp for each control type. With voltage compensation, the motor is voltage controlled.
         talonFxConfigs.ClosedLoopRamps.DutyCycleClosedLoopRampPeriod = rampTime;
+        talonFxConfigs.ClosedLoopRamps.VoltageClosedLoopRampPeriod = rampTime;
         recordResponseCode("setClosedLoopRampRate", motor.getConfigurator().apply(talonFxConfigs.ClosedLoopRamps));
     }   //setCloseLoopRampRate
 
@@ -293,7 +295,9 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     @Override
     public void setOpenLoopRampRate(double rampTime)
     {
+        // Phoenix 6 has a ramp for each control type. With voltage compensation, the motor is voltage controlled.
         talonFxConfigs.OpenLoopRamps.DutyCycleOpenLoopRampPeriod = rampTime;
+        talonFxConfigs.OpenLoopRamps.VoltageOpenLoopRampPeriod = rampTime;
         recordResponseCode("setOpenLoopRampRate", motor.getConfigurator().apply(talonFxConfigs.OpenLoopRamps));
     }   //setOpenLoopRampRate
 

@@ -558,8 +558,8 @@ public class FrcRobotBase extends SubsystemBase
                 robotInfo.baseParams.drivePidTolerance, robotInfo.baseParams.turnPidTolerance,
                 robotInfo.baseParams.xDrivePidCoeffs, robotInfo.baseParams.yDrivePidCoeffs,
                 robotInfo.baseParams.turnPidCoeffs, robotInfo.baseParams.pathVelPidCoeffs);
-            purePursuitDrive.setMoveOutputLimit(robotInfo.baseParams.xDrivePowerLimit);
-            purePursuitDrive.setRotOutputLimit(robotInfo.baseParams.turnPowerLimit);
+            purePursuitDrive.setDefaultOutputLimits(
+                robotInfo.baseParams.xDrivePowerLimit, robotInfo.baseParams.turnPowerLimit);
             purePursuitDrive.setStallDetectionEnabled(robotInfo.pidStallDetectionEnabled);
             purePursuitDrive.setSquidModeEnabled(robotInfo.enablePurePursuitDriveSquareRootPid);
             purePursuitDrive.setFastModeEnabled(robotInfo.fastModeEnabled);
