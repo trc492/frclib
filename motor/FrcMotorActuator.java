@@ -33,6 +33,8 @@ import trclib.dataprocessor.TrcUtil;
 import trclib.motor.TrcMotor;
 import trclib.sensor.TrcDigitalInput;
 import trclib.sensor.TrcEncoder;
+import trclib.simulation.TrcSimEncoder;
+import trclib.simulation.TrcSimLimitSwitch;
 import trclib.simulation.TrcSimMechanism;
 import trclib.simulation.TrcSimMotor;
 import trclib.simulation.TrcSimulator;
@@ -439,16 +441,18 @@ public class FrcMotorActuator
     {
         TrcDigitalInput lowerLimitSwitch =
             params.lowerLimitSwitchChannel != -1?
-                new FrcDigitalInput(params.lowerLimitSwitchName, params.lowerLimitSwitchChannel): null;
+                createLimitSwitch(
+                    params, params.lowerLimitSwitchName, params.lowerLimitSwitchChannel, false,
+                    params.lowerLimitSwitchInverted): null;
         TrcDigitalInput upperLimitSwitch =
             params.upperLimitSwitchChannel != -1?
-                new FrcDigitalInput(params.upperLimitSwitchName, params.upperLimitSwitchChannel): null;
+                createLimitSwitch(
+                    params, params.upperLimitSwitchName, params.upperLimitSwitchChannel, true,
+                    params.upperLimitSwitchInverted): null;
         TrcEncoder encoder =
             params.externalEncoderChannel == -1?
                 params.externalEncoder:
-                FrcEncoder.createEncoder(
-                    params.externalEncoderName, params.externalEncoderType, params.externalEncoderInverted,
-                    params.externalEncoderChannel, params.externalEncoderCanBusName, params.externalEncoderWrapped);
+                createExternalEncoder(params);
 
         TrcMotor.ExternalSensors sensors = null;
         if (lowerLimitSwitch != null || upperLimitSwitch != null || encoder != null)
@@ -508,6 +512,47 @@ public class FrcMotorActuator
     {
         return motor;
     }   //getMotor
+
+    /**
+     * This method creates a limit switch. A simulated one is pressed when the mechanism is at its hard stop.
+     *
+     * @param params specifies the motor parameters.
+     * @param name specifies the instance name of the limit switch.
+     * @param channel specifies the digital input channel.
+     * @param upperLimit specifies true for the upper limit switch, false for the lower one.
+     * @param inverted specifies true if the limit switch is inverted, false otherwise.
+     * @return created limit switch.
+     */
+    private TrcDigitalInput createLimitSwitch(
+        Params params, String name, int channel, boolean upperLimit, boolean inverted)
+    {
+        TrcSimMechanism mechanism =
+            TrcSimulator.isHardwareSimulated()? TrcSimulator.getMechanism(params.primaryMotor.name): null;
+
+        return mechanism != null?
+            new TrcSimLimitSwitch(name, mechanism, upperLimit, inverted): new FrcDigitalInput(name, channel);
+    }   //createLimitSwitch
+
+    /**
+     * This method creates the external encoder. A simulated one reads the position of the mechanism, which must have
+     * the unit of the scaled position.
+     *
+     * @param params specifies the motor parameters.
+     * @return created encoder.
+     */
+    private TrcEncoder createExternalEncoder(Params params)
+    {
+        TrcSimMechanism mechanism =
+            TrcSimulator.isHardwareSimulated()? TrcSimulator.getMechanism(params.primaryMotor.name): null;
+
+        return mechanism != null?
+            new TrcSimEncoder(
+                params.externalEncoderName, mechanism, params.positionScale,
+                params.positionZeroOffset - params.positionOffset/params.positionScale):
+            FrcEncoder.createEncoder(
+                params.externalEncoderName, params.externalEncoderType, params.externalEncoderInverted,
+                params.externalEncoderChannel, params.externalEncoderCanBusName, params.externalEncoderWrapped);
+    }   //createExternalEncoder
 
     /**
      * This method makes the motor controller use the absolute encoder wired to it. A simulated one reads the position
