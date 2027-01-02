@@ -30,6 +30,7 @@ import com.revrobotics.spark.ClosedLoopSlot;
 import com.revrobotics.spark.FeedbackSensor;
 import com.revrobotics.spark.SparkAbsoluteEncoder;
 import com.revrobotics.spark.SparkClosedLoopController;
+import com.revrobotics.spark.SparkClosedLoopController.ArbFFUnits;
 import com.revrobotics.spark.SparkLowLevel.ControlType;
 import com.revrobotics.spark.SparkLowLevel.MotorType;
 import com.revrobotics.spark.SparkMax;
@@ -95,6 +96,8 @@ public class FrcCANSparkMax extends TrcMotor
     public SparkMaxConfig config;
     private boolean useMotionProfile = false;
     private Double prevPowerLimit = null;
+    // Unit of the feedforward sent with a set point: volts with voltage compensation, motor power without it.
+    private ArbFFUnits feedForwardUnits = ArbFFUnits.kPercentOut;
 
     // The number of non-success error codes reported by the device after sending a command.
     private int errorCount = 0;
@@ -326,6 +329,7 @@ public class FrcCANSparkMax extends TrcMotor
     public void resetFactoryDefault()
     {
         prevPowerLimit = null;
+        feedForwardUnits = ArbFFUnits.kPercentOut;
         initConfig();
         configure("resetFactoryDefault", ResetMode.kResetSafeParameters);
     }   //resetFactoryDefault
@@ -713,14 +717,17 @@ public class FrcCANSparkMax extends TrcMotor
      * @param velocity specifies the motor velocity in rotations per second.
      * @param acceleration specifies the max motor acceleration rotations per second square (not supported).
      * @param feedForward specifies feedforward in volts if voltage comp is ON, otherwise fractional unit between
-     *        -1 and 1 (not supported).
+     *        -1 and 1.
      */
     @Override
     public void setMotorVelocity(double velocity, double acceleration, double feedForward)
     {
         // setVelocity takes a velocity value in RPM.
         ControlType controlType = useMotionProfile? ControlType.kMAXMotionVelocityControl: ControlType.kVelocity;
-        recordResponseCode("setVelocity", pidCtrl.setSetpoint(velocity*RPM_PER_RPS, controlType, PIDSLOT_VELOCITY));
+        recordResponseCode(
+            "setVelocity",
+            pidCtrl.setSetpoint(
+                velocity*RPM_PER_RPS, controlType, PIDSLOT_VELOCITY, feedForward, feedForwardUnits));
     }   //setMotorVelocity
 
     /**
@@ -744,7 +751,7 @@ public class FrcCANSparkMax extends TrcMotor
      *        previous set limit is applied.
      * @param velocity specifies the max motor veloicty rotations per second (not supportec).
      * @param feedForward specifies feedforward in volts if voltage comp is ON, otherwise fractional unit between
-     *        -1 and 1 (not supported).
+     *        -1 and 1.
      */
     @Override
     public void setMotorPosition(double position, Double powerLimit, double velocity, double feedForward)
@@ -759,7 +766,9 @@ public class FrcCANSparkMax extends TrcMotor
         }
 
         ControlType controlType = useMotionProfile? ControlType.kMAXMotionPositionControl: ControlType.kPosition;
-        recordResponseCode("setPosition", pidCtrl.setSetpoint(position, controlType, PIDSLOT_POSITION));
+        recordResponseCode(
+            "setPosition",
+            pidCtrl.setSetpoint(position, controlType, PIDSLOT_POSITION, feedForward, feedForwardUnits));
     }   //setMotorPosition
 
     /**
@@ -1031,10 +1040,12 @@ public class FrcCANSparkMax extends TrcMotor
         if (batteryNominalVoltage != null)
         {
             config.voltageCompensation(batteryNominalVoltage);
+            feedForwardUnits = ArbFFUnits.kVoltage;
         }
         else
         {
             config.disableVoltageCompensation();
+            feedForwardUnits = ArbFFUnits.kPercentOut;
         }
         configure("setVoltageCompensation", ResetMode.kNoResetSafeParameters);
     }   //setVoltageCompensationEnabled

@@ -47,6 +47,7 @@ import com.ctre.phoenix6.signals.MotorAlignmentValue;
 import com.ctre.phoenix6.signals.NeutralModeValue;
 import com.ctre.phoenix6.signals.ReverseLimitTypeValue;
 import com.ctre.phoenix6.signals.ReverseLimitValue;
+import com.ctre.phoenix6.signals.StaticFeedforwardSignValue;
 
 import trclib.controller.TrcPidController;
 import trclib.dataprocessor.TrcUtil;
@@ -1043,6 +1044,35 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     }   //getFFCoefficients
 
     /**
+     * This method returns where kS of position control gets its direction from: the velocity set point with the native
+     * motion profile, the position error without it. Without a motion profile, the velocity set point is 0, so kS
+     * would do nothing if it used that.
+     *
+     * @return source of the kS direction of position control.
+     */
+    private StaticFeedforwardSignValue getPositionStaticFeedforwardSign()
+    {
+        return useMotionProfile?
+            StaticFeedforwardSignValue.UseVelocitySign: StaticFeedforwardSignValue.UseClosedLoopSign;
+    }   //getPositionStaticFeedforwardSign
+
+    /**
+     * This method turns the native motion profile on or off and updates the kS direction of position control, which
+     * depends on it. It does nothing if the motion profile is already in the given state.
+     *
+     * @param enabled specifies true to use the native motion profile, false to not use it.
+     */
+    private void setMotionProfileEnabled(boolean enabled)
+    {
+        if (enabled != useMotionProfile)
+        {
+            useMotionProfile = enabled;
+            talonFxConfigs.Slot0.StaticFeedforwardSign = getPositionStaticFeedforwardSign();
+            recordResponseCode("setStaticFeedforwardSign", motor.getConfigurator().apply(talonFxConfigs.Slot0));
+        }
+    }   //setMotionProfileEnabled
+
+    /**
      * This method sets the FeedForward coefficients of the motor controller's velocity PID controller.
      *
      * @param ffCoeffs specifies the FeedForwaard coefficients to set.
@@ -1072,6 +1102,7 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     @Override
     public void setMotorPositionFFCoefficients(TrcPidController.FFCoefficients ffCoeffs)
     {
+        talonFxConfigs.Slot0.StaticFeedforwardSign = getPositionStaticFeedforwardSign();
         setFFCoefficients(PIDSLOT_POSITION, ffCoeffs);
     }   //setMotorPositionFFCoefficients
 
@@ -1167,7 +1198,7 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
         if (recordResponseCode("setMotionMagic", motor.getConfigurator().apply(talonFxConfigs.MotionMagic)) ==
             StatusCode.OK)
         {
-            useMotionProfile = true;
+            setMotionProfileEnabled(true);
         }
     }   //enableNativeMotionProfile
 
@@ -1177,7 +1208,7 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     @Override
     public void disableNativeMotionProfile()
     {
-        useMotionProfile = false;
+        setMotionProfileEnabled(false);
     }   //disableNativeMotionProfile
 
     /**
