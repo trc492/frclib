@@ -92,7 +92,8 @@ public abstract class FrcRobot extends TrcRobot
     @Override
     protected void cancelDriveBase()
     {
-        if (robotBase != null) robotBase.cancel();
+        // Whoever owns the drive base.
+        if (robotBase != null) robotBase.cancel(robotBase.driveBase.getCurrentOwner());
     }   //cancelDriveBase
 
     /**

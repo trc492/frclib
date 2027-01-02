@@ -22,7 +22,6 @@
 
 package frclib.drivebase;
 
-import org.wpilib.command2.SubsystemBase;
 import org.wpilib.math.system.DCMotor;
 
 import java.util.function.Function;
@@ -45,7 +44,7 @@ import trclib.vision.TrcVision;
 /**
  * This class is intended to be extended by subclasses implementing different robot drive bases.
  */
-public class FrcRobotBase extends SubsystemBase
+public class FrcRobotBase
 {
     public enum ImuType
     {
@@ -432,17 +431,13 @@ public class FrcRobotBase extends SubsystemBase
      */
     public void cancel(String owner)
     {
+        // The other ones stop the drive base by themselves and may release the ownership.
+        driveBase.stop(owner);
         if (pidDrive != null && pidDrive.isActive())
         {
             pidDrive.cancel(owner);
         }
-
-        if (purePursuitDrive != null && purePursuitDrive.isActive())
-        {
-            purePursuitDrive.cancel(owner);
-        }
-
-        driveBase.stop(owner);
+        driveBase.cancelPathFollower(owner);
     }   //cancel
 
     /**
